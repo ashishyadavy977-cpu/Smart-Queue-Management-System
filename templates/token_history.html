@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}My tokens · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">YOUR VISITS</span>
+        <h1 class="page-title mt-2">My token history</h1>
+        <p class="page-subtitle mb-0">Track your token status and the events along the way.</p>
+    </div>
+    <a class="btn btn-brand" href="{{ url_for('pages.book_token_page') }}">Book a token <span aria-hidden="true">→</span></a>
+</section>
+<section class="content-card mb-4">
+    <div class="card-heading">
+        <div>
+            <span class="eyebrow">ALL YOUR TOKENS</span>
+            <h2 class="card-title mt-1">Token list</h2>
+        </div>
+        <span class="small text-secondary">Most recent first</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle history-table mb-0">
+            <thead><tr><th>Token</th><th>Service</th><th>Date</th><th>Counter</th><th>Status</th><th></th></tr></thead>
+            <tbody id="token-history-body">
+                <tr><td colspan="6"><div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Loading your history…</div></td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+<section class="content-card">
+    <div class="card-heading">
+        <div>
+            <span class="eyebrow">QUEUE ACTIVITY</span>
+            <h2 class="card-title mt-1">Recent updates</h2>
+        </div>
+    </div>
+    <div id="token-events" class="event-timeline">
+        <div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Loading queue activity…</div>
+    </div>
+</section>
+{% endblock %}

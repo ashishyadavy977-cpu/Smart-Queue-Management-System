@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Smart Queue Management System administration">
+    <title>Admin dashboard · Queuewise</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/user-panel.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/admin-dashboard.css') }}" rel="stylesheet">
+</head>
+<body class="admin-body" data-page="{{ page }}">
+    <div class="admin-shell">
+        <aside class="admin-sidebar" id="admin-sidebar">
+            <a class="admin-brand" href="{{ url_for('pages.admin_dashboard_page') }}">
+                <span class="brand-mark">Q</span><span>Queue<span class="brand-light">wise</span></span>
+            </a>
+            <div class="admin-profile">
+                <span class="admin-avatar">{{ admin_name[:1]|upper }}</span>
+                <span><strong>{{ admin_name }}</strong><small>System administrator</small></span>
+            </div>
+            <div class="sidebar-label">WORKSPACE</div>
+            <nav class="admin-nav" aria-label="Admin dashboard sections">
+                <a class="admin-nav-link active" href="#overview" data-section="overview"><span>◫</span> Overview</a>
+                <a class="admin-nav-link" href="#users" data-section="users"><span>◎</span> Users</a>
+                <a class="admin-nav-link" href="#services" data-section="services"><span>▤</span> Services</a>
+                <a class="admin-nav-link" href="#counters" data-section="counters"><span>▦</span> Counters</a>
+                <a class="admin-nav-link" href="#queue" data-section="queue"><span>⇥</span> Queue control</a>
+                <a class="admin-nav-link" href="#tokens" data-section="tokens"><span>▣</span> All tokens</a>
+                <a class="admin-nav-link" href="#reports" data-section="reports"><span>▥</span> Reports</a>
+            </nav>
+            <div class="admin-sidebar-bottom">
+                <a href="{{ url_for('pages.dashboard_page') }}" class="sidebar-footer-link">← User panel</a>
+                <button type="button" class="sidebar-footer-link sidebar-logout" id="admin-logout">Sign out</button>
+            </div>
+        </aside>
+        <div class="admin-backdrop" id="admin-backdrop"></div>
+
+        <div class="admin-main">
+            <header class="admin-topbar">
+                <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Open dashboard navigation" aria-expanded="false">☰</button>
+                <div>
+                    <span class="topbar-kicker">SMART QUEUE MANAGEMENT</span>
+                    <span class="topbar-title">Administration</span>
+                </div>
+                <div class="topbar-right">
+                    <span class="admin-live"><span class="live-dot"></span> System overview</span>
+                    <span class="topbar-avatar">{{ admin_name[:1]|upper }}</span>
+                </div>
+            </header>
+
+            <main class="admin-content">
+                <div id="admin-alert" class="alert d-none" role="alert" aria-live="polite"></div>
+
+                <section id="overview" class="admin-section">
+                    <div class="admin-page-heading">
+                        <div>
+                            <span class="eyebrow">QUEUE AT A GLANCE</span>
+                            <h1 class="admin-page-title">Overview</h1>
+                            <p class="page-subtitle mb-0">Today’s activity across your services.</p>
+                        </div>
+                        <div class="today-chip"><span class="today-dot"></span><span id="today-label">Today</span></div>
+                    </div>
+                    <div class="row g-3 admin-metrics">
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-users">◎</span><span class="admin-metric-label">Total users</span><strong id="metric-users">—</strong><small>Active customer accounts</small></article></div>
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-tokens">▣</span><span class="admin-metric-label">Tokens today</span><strong id="metric-tokens">—</strong><small>Across every service</small></article></div>
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-waiting">⌛</span><span class="admin-metric-label">Waiting</span><strong id="metric-waiting">—</strong><small>In today’s queue</small></article></div>
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-serving">◷</span><span class="admin-metric-label">Currently serving</span><strong id="metric-serving">—</strong><small>At active counters</small></article></div>
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-completed">✓</span><span class="admin-metric-label">Completed</span><strong id="metric-completed">—</strong><small>Completed today</small></article></div>
+                        <div class="col-6 col-xl-4"><article class="admin-metric"><span class="admin-metric-icon icon-cancelled">×</span><span class="admin-metric-label">Cancelled</span><strong id="metric-cancelled">—</strong><small>Cancelled today</small></article></div>
+                    </div>
+
+                    <div class="row g-3 mt-1">
+                        <div class="col-12 col-xl-7">
+                            <article class="admin-card h-100">
+                                <div class="admin-card-heading"><div><span class="eyebrow">CURRENT LOAD</span><h2 class="admin-card-title">Queue by service</h2></div><a href="#queue" class="admin-text-link" data-jump="queue">Manage queue →</a></div>
+                                <div class="chart-wrap chart-wrap-short"><canvas id="overview-service-chart" aria-label="Waiting and serving tokens by service"></canvas></div>
+                            </article>
+                        </div>
+                        <div class="col-12 col-xl-5">
+                            <article class="admin-card h-100">
+                                <div class="admin-card-heading"><div><span class="eyebrow">TODAY’S TOKENS</span><h2 class="admin-card-title">Status breakdown</h2></div></div>
+                                <div class="chart-wrap chart-wrap-short"><canvas id="overview-status-chart" aria-label="Today’s token status breakdown"></canvas></div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="users" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">ACCOUNT DIRECTORY</span><h2 class="admin-section-title">Users</h2><p class="page-subtitle">Registered accounts and recent sign-ins.</p></div></div>
+                    <article class="admin-card">
+                        <form id="users-filter-form" class="toolbar-row">
+                            <label class="visually-hidden" for="user-search">Search users</label>
+                            <input class="form-control form-control-sm toolbar-search" id="user-search" type="search" placeholder="Search name, email or phone">
+                            <select class="form-select form-select-sm toolbar-select" id="user-active-filter" aria-label="Filter by account status">
+                                <option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option>
+                            </select>
+                            <button class="btn btn-sm btn-outline-brand" type="submit">Search</button>
+                        </form>
+                        <div class="table-responsive">
+                            <table class="table admin-table align-middle mb-0">
+                                <thead><tr><th>User</th><th>Email</th><th>Phone</th><th>Role</th><th>Status</th><th>Joined</th><th>Last sign-in</th></tr></thead>
+                                <tbody id="users-table-body"><tr><td colspan="7" class="table-loading">Loading accounts…</td></tr></tbody>
+                            </table>
+                        </div>
+                        <div class="table-footer"><span id="users-page-info">—</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="users-prev" type="button">Previous</button><button class="btn btn-outline-secondary" id="users-next" type="button">Next</button></div></div>
+                    </article>
+                </section>
+
+                <section id="services" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">SERVICE CATALOG</span><h2 class="admin-section-title">Services</h2><p class="page-subtitle">Manage the services customers can join.</p></div><button class="btn btn-brand btn-sm" type="button" id="add-service-button">＋ Add service</button></div>
+                    <article class="admin-card">
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Code</th><th>Service</th><th>Description</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                            <tbody id="services-table-body"><tr><td colspan="5" class="table-loading">Loading services…</td></tr></tbody>
+                        </table></div>
+                    </article>
+                </section>
+
+                <section id="counters" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">SERVICE DESKS</span><h2 class="admin-section-title">Counters</h2><p class="page-subtitle">Assign counters to services and manage availability.</p></div><button class="btn btn-brand btn-sm" type="button" id="add-counter-button">＋ Add counter</button></div>
+                    <article class="admin-card">
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Counter</th><th>Code</th><th>Service</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                            <tbody id="counters-table-body"><tr><td colspan="5" class="table-loading">Loading counters…</td></tr></tbody>
+                        </table></div>
+                    </article>
+                </section>
+
+                <section id="queue" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">LIVE OPERATIONS</span><h2 class="admin-section-title">Queue control</h2><p class="page-subtitle">Call the next priority-ranked token or update a token in service.</p></div><span class="admin-live"><span class="live-dot"></span> Refreshes every 10 sec</span></div>
+                    <article class="admin-card queue-call-card">
+                        <form id="call-next-form" class="row g-3 align-items-end">
+                            <div class="col-12 col-md-5"><label class="form-label" for="queue-service">Service</label><select class="form-select" id="queue-service" required><option value="">Choose service</option></select></div>
+                            <div class="col-12 col-md-4"><label class="form-label" for="queue-counter">Counter</label><select class="form-select" id="queue-counter" required><option value="">Choose counter</option></select></div>
+                            <div class="col-12 col-md-3"><button class="btn btn-brand w-100" type="submit" id="call-next-button"><span class="button-label">Call next token</span><span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span></button></div>
+                        </form>
+                    </article>
+                    <article class="admin-card mt-3">
+                        <div class="admin-card-heading"><div><span class="eyebrow">TODAY</span><h3 class="admin-card-title">Waiting and serving</h3></div><button class="btn btn-sm btn-outline-secondary" id="refresh-queue-button" type="button">Refresh</button></div>
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Token</th><th>Customer</th><th>Service</th><th>Counter</th><th>Priority</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                            <tbody id="queue-table-body"><tr><td colspan="7" class="table-loading">Loading queue…</td></tr></tbody>
+                        </table></div>
+                    </article>
+                </section>
+
+                <section id="tokens" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">QUEUE RECORDS</span><h2 class="admin-section-title">All tokens</h2><p class="page-subtitle">Search generated tokens by date, service and status.</p></div></div>
+                    <article class="admin-card">
+                        <form id="tokens-filter-form" class="toolbar-row">
+                            <label class="visually-hidden" for="token-from-date">From date</label><input class="form-control form-control-sm toolbar-date" type="date" id="token-from-date">
+                            <label class="visually-hidden" for="token-to-date">To date</label><input class="form-control form-control-sm toolbar-date" type="date" id="token-to-date">
+                            <select class="form-select form-select-sm toolbar-select" id="token-status-filter" aria-label="Filter tokens by status">
+                                <option value="">All statuses</option><option>waiting</option><option>serving</option><option>completed</option><option>skipped</option><option>cancelled</option>
+                            </select>
+                            <select class="form-select form-select-sm toolbar-select" id="token-service-filter" aria-label="Filter tokens by service"><option value="">All services</option></select>
+                            <button class="btn btn-sm btn-outline-brand" type="submit">Apply filters</button>
+                        </form>
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Token</th><th>Date</th><th>Customer</th><th>Service</th><th>Counter</th><th>Priority</th><th>Status</th></tr></thead>
+                            <tbody id="all-tokens-body"><tr><td colspan="7" class="table-loading">Loading tokens…</td></tr></tbody>
+                        </table></div>
+                        <div class="table-footer"><span id="tokens-page-info">—</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="tokens-prev" type="button">Previous</button><button class="btn btn-outline-secondary" id="tokens-next" type="button">Next</button></div></div>
+                    </article>
+                </section>
+
+                <section id="reports" class="admin-section">
+                    <div class="section-intro"><div><span class="eyebrow">PERFORMANCE</span><h2 class="admin-section-title">Reports</h2><p class="page-subtitle">Review daily or month-to-date service activity.</p></div>
+                        <label class="visually-hidden" for="report-period">Report period</label>
+                        <select class="form-select form-select-sm report-period-select" id="report-period"><option value="daily">Today</option><option value="monthly">This month</option></select>
+                    </div>
+                    <div class="row g-3 mb-3" id="report-summary"></div>
+                    <div class="row g-3">
+                        <div class="col-12 col-xl-7"><article class="admin-card"><div class="admin-card-heading"><div><span class="eyebrow">SERVICE VOLUME</span><h3 class="admin-card-title">Tokens by service</h3></div></div><div class="chart-wrap"><canvas id="report-service-chart" aria-label="Tokens by service"></canvas></div></article></div>
+                        <div class="col-12 col-xl-5"><article class="admin-card"><div class="admin-card-heading"><div><span class="eyebrow">OUTCOMES</span><h3 class="admin-card-title">Token status</h3></div></div><div class="chart-wrap"><canvas id="report-status-chart" aria-label="Report token status"></canvas></div></article></div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div class="modal fade" id="service-modal" tabindex="-1" aria-labelledby="service-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+            <form id="service-form">
+                <div class="modal-header"><div><span class="eyebrow">SERVICE CATALOG</span><h2 class="modal-title fs-5" id="service-modal-title">Add service</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body vstack gap-3">
+                    <input type="hidden" id="service-id">
+                    <div><label class="form-label" for="service-code">Service code</label><input class="form-control" id="service-code" maxlength="20" pattern="[A-Za-z0-9_-]{2,20}" required></div>
+                    <div><label class="form-label" for="service-name">Service name</label><input class="form-control" id="service-name" maxlength="100" required></div>
+                    <div><label class="form-label" for="service-description">Description</label><textarea class="form-control" id="service-description" rows="3" maxlength="255"></textarea></div>
+                    <div class="form-check"><input class="form-check-input" id="service-active" type="checkbox" checked><label class="form-check-label" for="service-active">Service is active</label></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Save service</button></div>
+            </form>
+        </div></div>
+    </div>
+
+    <div class="modal fade" id="counter-modal" tabindex="-1" aria-labelledby="counter-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+            <form id="counter-form">
+                <div class="modal-header"><div><span class="eyebrow">SERVICE DESK</span><h2 class="modal-title fs-5" id="counter-modal-title">Add counter</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body vstack gap-3">
+                    <input type="hidden" id="counter-id">
+                    <div><label class="form-label" for="counter-service">Service</label><select class="form-select" id="counter-service" required></select></div>
+                    <div><label class="form-label" for="counter-code">Counter code</label><input class="form-control" id="counter-code" maxlength="20" pattern="[A-Za-z0-9_-]{2,20}" required></div>
+                    <div><label class="form-label" for="counter-name">Counter name</label><input class="form-control" id="counter-name" maxlength="100" required></div>
+                    <div class="form-check d-none" id="counter-active-wrap"><input class="form-check-input" id="counter-active" type="checkbox"><label class="form-check-label" for="counter-active">Counter is active</label></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Save counter</button></div>
+            </form>
+        </div></div>
+    </div>
+
+    <div class="modal fade" id="priority-modal" tabindex="-1" aria-labelledby="priority-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content">
+            <form id="priority-form">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="priority-modal-title">Manage priority</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body"><input type="hidden" id="priority-token-id"><label class="form-label" for="priority-value">Priority type</label><select class="form-select" id="priority-value"><option value="normal">Normal</option><option value="senior">Senior citizen</option><option value="emergency">Emergency</option></select></div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Update priority</button></div>
+            </form>
+        </div></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="{{ url_for('static', filename='js/admin-dashboard.js') }}" defer></script>
+</body>
+</html>

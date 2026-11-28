@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Live queue · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">REAL-TIME UPDATES</span>
+        <h1 class="page-title mt-2">Live queue</h1>
+        <p class="page-subtitle mb-0">Queue details refresh automatically while your token is active.</p>
+    </div>
+    <span class="live-indicator"><span class="live-dot"></span> Live</span>
+</section>
+<section class="row g-4">
+    <div class="col-12 col-lg-5">
+        <article class="content-card">
+            <label class="form-label" for="live-token-select">Choose one of your tokens</label>
+            <select class="form-select" id="live-token-select">
+                <option value="">Loading your tokens…</option>
+            </select>
+            <div id="live-token-details" class="live-token-details mt-4" aria-live="polite">
+                <div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Getting your queue status…</div>
+            </div>
+            <button class="btn btn-outline-danger w-100 mt-3 d-none" id="cancel-token-button" type="button">Cancel this token</button>
+        </article>
+    </div>
+    <div class="col-12 col-lg-7">
+        <article class="content-card serving-card h-100">
+            <div class="card-heading">
+                <div>
+                    <span class="eyebrow">AT THE COUNTER</span>
+                    <h2 class="card-title mt-1">Currently serving</h2>
+                </div>
+                <span class="serving-live-label"><span class="live-dot"></span> Live</span>
+            </div>
+            <div id="currently-serving" class="serving-list" aria-live="polite">
+                <div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Loading live queue…</div>
+            </div>
+            <div class="estimate-note mt-4">
+                <span aria-hidden="true">↗</span>
+                <span>Wait estimates use completed service times from the last 30 days. They appear once enough real queue data is available.</span>
+            </div>
+        </article>
+    </div>
+</section>
+{% endblock %}

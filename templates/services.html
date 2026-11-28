@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Services · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">CHOOSE YOUR DESTINATION</span>
+        <h1 class="page-title mt-2">Available services</h1>
+        <p class="page-subtitle mb-0">Choose a service to see its queue and request a token.</p>
+    </div>
+    <a class="btn btn-outline-brand" href="{{ url_for('pages.book_token_page') }}">Book a token <span aria-hidden="true">→</span></a>
+</section>
+<section id="service-list" class="row g-3 g-lg-4" aria-live="polite">
+    <div class="col-12"><div class="loading-state content-card"><span class="spinner-border spinner-border-sm"></span> Loading available services…</div></div>
+</section>
+{% endblock %}

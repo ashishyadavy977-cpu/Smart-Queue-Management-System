@@ -1,0 +1,312 @@
+import math
+
+import mysql.connector
+from flask import Blueprint, g, jsonify, request
+
+from database import dict_cursor, transaction
+from routes.common import (
+    TOKEN_STATUSES,
+    auth_required,
+    fail,
+    is_duplicate_key,
+    pagination,
+    parse_positive_int,
+    read_json,
+)
+
+tokens_bp = Blueprint("tokens", __name__, url_prefix="/api")
+TOKEN_COLUMNS = (
+    "t.token_id, t.service_id, s.name AS service_name, t.token_date, "
+    "t.token_number, t.user_id, t.counter_id, c.name AS counter_name, "
+    "t.priority_type, t.status, "
+    "t.created_at, t.updated_at, t.called_at, t.completed_at"
+)
+
+
+@tokens_bp.post("/tokens")
+@auth_required()
+def create_token():
+    payload, error = read_json()
+    if error:
+        return error
+    if set(payload) - {"service_id", "priority_type"}:
+        return fail("Only service_id and priority_type are supported.")
+    service_id, error = parse_positive_int(payload.get("service_id"), "service_id")
+    if error:
+        return fail(error)
+    if payload.get("priority_type", "normal") != "normal":
+        return fail("Priority tokens must be assigned by an administrator.", 403, "forbidden")
+
+    user_id = g.current_user["user_id"]
+    try:
+        with transaction() as connection:
+            with dict_cursor(connection) as cursor:
+                cursor.execute(
+                    "SELECT service_id FROM services "
+                    "WHERE service_id = %s AND is_active = TRUE FOR UPDATE",
+                    (service_id,),
+                )
+                if cursor.fetchone() is None:
+                    return fail("Active service not found.", 404, "not_found")
+
+                cursor.execute("SELECT CURDATE() AS token_date")
+                token_date = cursor.fetchone()["token_date"]
+                cursor.execute(
+                    "SELECT token_id, counter_id FROM tokens "
+                    "WHERE service_id = %s AND user_id = %s "
+                    "AND token_date < %s AND status IN ('waiting', 'serving') "
+                    "FOR UPDATE",
+                    (service_id, user_id, token_date),
+                )
+                expired_tokens = cursor.fetchall()
+                for expired_token in expired_tokens:
+                    cursor.execute(
+                        "UPDATE tokens SET status = 'cancelled' WHERE token_id = %s",
+                        (expired_token["token_id"],),
+                    )
+                    cursor.execute(
+                        "INSERT INTO queue_history "
+                        "(token_id, event_type, status, counter_id, "
+                        "changed_by_user_id, note) "
+                        "VALUES (%s, 'cancelled', 'cancelled', %s, %s, %s)",
+                        (
+                            expired_token["token_id"],
+                            expired_token["counter_id"],
+                            user_id,
+                            "Expired when a new service-day token was requested.",
+                        ),
+                    )
+                cursor.execute(
+                    "SELECT COALESCE(MAX(token_number), 0) + 1 AS next_number "
+                    "FROM tokens WHERE service_id = %s AND token_date = %s",
+                    (service_id, token_date),
+                )
+                token_number = cursor.fetchone()["next_number"]
+                cursor.execute(
+                    "INSERT INTO tokens "
+                    "(service_id, token_date, token_number, user_id, priority_type) "
+                    "VALUES (%s, %s, %s, %s, 'normal')",
+                    (service_id, token_date, token_number, user_id),
+                )
+                token_id = cursor.lastrowid
+                cursor.execute(
+                    "INSERT INTO queue_history "
+                    "(token_id, event_type, status, changed_by_user_id) "
+                    "VALUES (%s, 'created', 'waiting', %s)",
+                    (token_id, user_id),
+                )
+    except mysql.connector.IntegrityError as exception:
+        if is_duplicate_key(exception):
+            return fail(
+                "An active token already exists for this user and service, or the number was claimed. "
+                "Refresh and try again.",
+                409,
+                "conflict",
+            )
+        raise
+
+    return jsonify(
+        token={
+            "token_id": token_id,
+            "service_id": service_id,
+            "token_date": token_date,
+            "token_number": token_number,
+            "priority_type": "normal",
+            "status": "waiting",
+        }
+    ), 201
+
+
+@tokens_bp.get("/tokens")
+@auth_required()
+def list_my_tokens():
+    limit, offset, error = pagination()
+    if error:
+        return error
+    with dict_cursor() as cursor:
+        cursor.execute(
+            f"SELECT {TOKEN_COLUMNS} FROM tokens AS t "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            "LEFT JOIN counters AS c ON c.counter_id = t.counter_id "
+            "WHERE t.user_id = %s ORDER BY t.token_date DESC, t.token_number DESC "
+            "LIMIT %s OFFSET %s",
+            (g.current_user["user_id"], limit, offset),
+        )
+        tokens = cursor.fetchall()
+    return jsonify(tokens=tokens, limit=limit, offset=offset)
+
+
+@tokens_bp.get("/tokens/<int:token_id>/status")
+@auth_required()
+def token_live_status(token_id):
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT t.token_id, t.service_id, s.name AS service_name, "
+            "t.token_date, t.token_number, t.counter_id, c.name AS counter_name, "
+            "t.priority_type, t.status, t.created_at, t.called_at, t.completed_at "
+            "FROM tokens AS t "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            "LEFT JOIN counters AS c ON c.counter_id = t.counter_id "
+            "WHERE t.token_id = %s AND t.user_id = %s",
+            (token_id, g.current_user["user_id"]),
+        )
+        token = cursor.fetchone()
+        if token is None:
+            return fail("Token not found.", 404, "not_found")
+
+        cursor.execute(
+            "SELECT t.token_number, t.counter_id, c.name AS counter_name, t.called_at "
+            "FROM tokens AS t LEFT JOIN counters AS c ON c.counter_id = t.counter_id "
+            "WHERE t.service_id = %s AND t.token_date = %s AND t.status = 'serving' "
+            "ORDER BY t.counter_id, t.token_number",
+            (token["service_id"], token["token_date"]),
+        )
+        serving = cursor.fetchall()
+
+        people_ahead = None
+        average_service_seconds = None
+        estimated_wait_minutes = None
+        if token["status"] == "waiting":
+            cursor.execute(
+                "SELECT COUNT(*) AS count FROM tokens AS ahead "
+                "WHERE ahead.service_id = %s AND ahead.token_date = %s "
+                "AND ahead.status = 'waiting' AND ahead.token_id <> %s "
+                "AND ("
+                "FIELD(ahead.priority_type, 'emergency', 'senior', 'normal') "
+                "< FIELD(%s, 'emergency', 'senior', 'normal') "
+                "OR (ahead.priority_type = %s AND "
+                "(ahead.created_at < %s OR "
+                "(ahead.created_at = %s AND ahead.token_number < %s)))"
+                ")",
+                (
+                    token["service_id"],
+                    token["token_date"],
+                    token_id,
+                    token["priority_type"],
+                    token["priority_type"],
+                    token["created_at"],
+                    token["created_at"],
+                    token["token_number"],
+                ),
+            )
+            people_ahead = cursor.fetchone()["count"]
+            cursor.execute(
+                "SELECT AVG(TIMESTAMPDIFF(SECOND, called_at, completed_at)) "
+                "AS average_seconds FROM tokens "
+                "WHERE service_id = %s AND status = 'completed' "
+                "AND called_at IS NOT NULL AND completed_at IS NOT NULL "
+                "AND completed_at > called_at "
+                "AND completed_at >= CURRENT_TIMESTAMP - INTERVAL 30 DAY",
+                (token["service_id"],),
+            )
+            average_service_seconds = cursor.fetchone()["average_seconds"]
+            cursor.execute(
+                "SELECT COUNT(*) AS count FROM counters "
+                "WHERE service_id = %s AND is_active = TRUE",
+                (token["service_id"],),
+            )
+            active_counters = cursor.fetchone()["count"]
+            if average_service_seconds is not None and active_counters:
+                work_ahead = people_ahead + len(serving)
+                estimated_wait_minutes = math.ceil(
+                    work_ahead * average_service_seconds / active_counters / 60
+                )
+        elif token["status"] == "serving":
+            people_ahead = 0
+            estimated_wait_minutes = 0
+
+    return jsonify(
+        token=token,
+        current_serving=serving,
+        people_ahead=people_ahead,
+        estimated_wait_minutes=estimated_wait_minutes,
+    )
+
+
+@tokens_bp.get("/tokens/history")
+@auth_required()
+def my_token_history():
+    limit, offset, error = pagination()
+    if error:
+        return error
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT h.queue_history_id, h.token_id, t.service_id, s.name AS service_name, "
+            "t.token_date, t.token_number, h.event_type, h.status, h.counter_id, "
+            "h.changed_by_user_id, h.note, h.changed_at "
+            "FROM queue_history AS h "
+            "JOIN tokens AS t ON t.token_id = h.token_id "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            "WHERE t.user_id = %s ORDER BY h.changed_at DESC, h.queue_history_id DESC "
+            "LIMIT %s OFFSET %s",
+            (g.current_user["user_id"], limit, offset),
+        )
+        history = cursor.fetchall()
+    return jsonify(history=history, limit=limit, offset=offset)
+
+
+@tokens_bp.get("/admin/tokens/history")
+@auth_required(admin=True)
+def all_token_history():
+    limit, offset, error = pagination()
+    if error:
+        return error
+    where = []
+    values = []
+    status = request.args.get("status")
+    if status:
+        if status not in TOKEN_STATUSES:
+            return fail("status is not supported.")
+        where.append("h.status = %s")
+        values.append(status)
+    service_value = request.args.get("service_id")
+    if service_value:
+        service_id, error = parse_positive_int(service_value, "service_id")
+        if error:
+            return fail(error)
+        where.append("t.service_id = %s")
+        values.append(service_id)
+
+    where_sql = f"WHERE {' AND '.join(where)} " if where else ""
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT h.queue_history_id, h.token_id, t.service_id, s.name AS service_name, "
+            "t.token_date, t.token_number, h.event_type, h.status, h.counter_id, "
+            "h.changed_by_user_id, h.note, h.changed_at "
+            "FROM queue_history AS h "
+            "JOIN tokens AS t ON t.token_id = h.token_id "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            f"{where_sql}"
+            "ORDER BY h.changed_at DESC, h.queue_history_id DESC LIMIT %s OFFSET %s",
+            tuple(values) + (limit, offset),
+        )
+        history = cursor.fetchall()
+    return jsonify(history=history, limit=limit, offset=offset)
+
+
+@tokens_bp.patch("/tokens/<int:token_id>/cancel")
+@auth_required()
+def cancel_my_token(token_id):
+    with transaction() as connection:
+        with dict_cursor(connection) as cursor:
+            cursor.execute(
+                "SELECT status, counter_id FROM tokens "
+                "WHERE token_id = %s AND user_id = %s FOR UPDATE",
+                (token_id, g.current_user["user_id"]),
+            )
+            token = cursor.fetchone()
+            if token is None:
+                return fail("Token not found.", 404, "not_found")
+            if token["status"] != "waiting":
+                return fail("Only a waiting token can be cancelled by its owner.", 409, "conflict")
+            cursor.execute(
+                "UPDATE tokens SET status = 'cancelled' WHERE token_id = %s",
+                (token_id,),
+            )
+            cursor.execute(
+                "INSERT INTO queue_history "
+                "(token_id, event_type, status, counter_id, changed_by_user_id) "
+                "VALUES (%s, 'cancelled', 'cancelled', %s, %s)",
+                (token_id, token["counter_id"], g.current_user["user_id"]),
+            )
+    return jsonify(message="Token cancelled.", token_id=token_id, status="cancelled")

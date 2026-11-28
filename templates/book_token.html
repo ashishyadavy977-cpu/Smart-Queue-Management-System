@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Book a token · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">TAKE YOUR PLACE</span>
+        <h1 class="page-title mt-2">Book a token</h1>
+        <p class="page-subtitle mb-0">Select a service and we’ll add you to its live queue.</p>
+    </div>
+    <a class="text-link" href="{{ url_for('pages.services_page') }}">Browse services <span aria-hidden="true">→</span></a>
+</section>
+<section class="row justify-content-center">
+    <div class="col-12 col-lg-8 col-xl-7">
+        <article class="content-card booking-card">
+            <div class="booking-step"><span>1</span><div><strong>Choose a service</strong><small>Only active services are shown.</small></div></div>
+            <form id="book-token-form" method="post" action="{{ url_for('pages.book_token_page') }}">
+                <label class="form-label mt-4" for="service-select">Service</label>
+                <select class="form-select form-select-lg" id="service-select" name="service_id" required>
+                    <option value="">Loading services…</option>
+                </select>
+                <div id="selected-service-description" class="form-text mt-2"></div>
+                <div class="booking-note mt-4">
+                    <span class="booking-note-icon" aria-hidden="true">ℹ</span>
+                    <span>Priority tokens are assigned by staff when needed. Your place is determined by the service’s queue rules.</span>
+                </div>
+                <button class="btn btn-brand btn-lg w-100 mt-4" type="submit" id="book-token-button" disabled>
+                    <span class="button-label">Generate my token</span>
+                    <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
+                </button>
+            </form>
+            <div id="created-token" class="created-token d-none mt-4" aria-live="polite"></div>
+        </article>
+    </div>
+</section>
+{% endblock %}

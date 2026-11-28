@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading dashboard-heading">
+    <div>
+        <span class="eyebrow">YOUR SPACE</span>
+        <h1 class="page-title mt-2">Welcome, <span id="dashboard-name">there</span></h1>
+        <p class="page-subtitle mb-0">Your services and tokens, all in one place.</p>
+    </div>
+    <a class="btn btn-brand" href="{{ url_for('pages.services_page') }}">Explore services <span aria-hidden="true">→</span></a>
+</section>
+
+<section class="row g-3 mb-4" aria-label="Today's queue summary">
+    <div class="col-6 col-lg-3">
+        <article class="metric-card">
+            <span class="metric-icon metric-icon-blue">⌛</span>
+            <span class="metric-label">Waiting</span>
+            <strong class="metric-value" id="metric-waiting">—</strong>
+        </article>
+    </div>
+    <div class="col-6 col-lg-3">
+        <article class="metric-card">
+            <span class="metric-icon metric-icon-violet">◷</span>
+            <span class="metric-label">Now serving</span>
+            <strong class="metric-value" id="metric-serving">—</strong>
+        </article>
+    </div>
+    <div class="col-6 col-lg-3">
+        <article class="metric-card">
+            <span class="metric-icon metric-icon-green">✓</span>
+            <span class="metric-label">Completed today</span>
+            <strong class="metric-value" id="metric-completed">—</strong>
+        </article>
+    </div>
+    <div class="col-6 col-lg-3">
+        <article class="metric-card metric-card-action">
+            <span class="metric-icon metric-icon-amber">＋</span>
+            <span class="metric-label">Ready when you are</span>
+            <a class="metric-link" href="{{ url_for('pages.book_token_page') }}">Book a token <span aria-hidden="true">→</span></a>
+        </article>
+    </div>
+</section>
+
+<section class="row g-4">
+    <div class="col-12 col-lg-7">
+        <article class="content-card h-100">
+            <div class="card-heading">
+                <div>
+                    <span class="eyebrow">UP NEXT</span>
+                    <h2 class="card-title mt-1">Your recent tokens</h2>
+                </div>
+                <a class="text-link" href="{{ url_for('pages.history_page') }}">View history <span aria-hidden="true">→</span></a>
+            </div>
+            <div id="dashboard-tokens" class="token-list">
+                <div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Loading your tokens…</div>
+            </div>
+        </article>
+    </div>
+    <div class="col-12 col-lg-5">
+        <article class="content-card h-100">
+            <div class="card-heading">
+                <div>
+                    <span class="eyebrow">FIND THE RIGHT DESK</span>
+                    <h2 class="card-title mt-1">Available services</h2>
+                </div>
+                <a class="text-link" href="{{ url_for('pages.services_page') }}">All services <span aria-hidden="true">→</span></a>
+            </div>
+            <div id="dashboard-services" class="service-mini-list">
+                <div class="loading-state"><span class="spinner-border spinner-border-sm"></span> Loading services…</div>
+            </div>
+        </article>
+    </div>
+</section>
+{% endblock %}
