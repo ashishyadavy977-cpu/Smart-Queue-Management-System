@@ -1,9 +1,10 @@
 import logging
 import os
+import secrets
 
 import click
 import mysql.connector
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.exceptions import HTTPException
 
@@ -43,10 +44,10 @@ def create_app(test_config=None):
 
     @app.get("/")
     def index():
-        return jsonify(
-            message="Smart Queue Management System API",
-            status="running",
-        )
+        if session.get("user_id"):
+            endpoint = "pages.admin_dashboard_page" if session.get("role") == "admin" else "pages.dashboard_page"
+            return redirect(url_for(endpoint))
+        return redirect(url_for("pages.login_page"))
 
     @app.get("/health")
     def health():
@@ -156,6 +157,39 @@ def configure_logging(app):
     if not app.debug and not app.testing:
         logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
+
+def _set_local_development_defaults():
+    if not os.environ.get("SECRET_KEY"):
+        os.environ["SECRET_KEY"] = secrets.token_hex(32)
+        print("WARNING: using a temporary development secret; sessions reset when the server restarts.")
+
+    defaults = {
+        "MYSQL_HOST": "127.0.0.1",
+        "MYSQL_PORT": "3306",
+        "MYSQL_USER": "root",
+        "MYSQL_PASSWORD": "",
+        "MYSQL_DATABASE": "smart_queue_db",
+    }
+    missing_settings = [key for key in defaults if key not in os.environ]
+    for key, value in defaults.items():
+        os.environ.setdefault(key, value)
+    os.environ.setdefault("SESSION_COOKIE_SECURE", "0")
+    if missing_settings:
+        print(
+            "WARNING: using local MySQL defaults. Set MYSQL_* environment variables "
+            "if your database uses different connection details."
+        )
+
+
+if __name__ == "__main__":
+    _set_local_development_defaults()
+    for key in ("SECRET_KEY", "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE"):
+        setattr(Config, key, os.environ[key])
+    Config.SESSION_COOKIE_SECURE = os.environ["SESSION_COOKIE_SECURE"].lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
 app = create_app()
 configure_logging(app)

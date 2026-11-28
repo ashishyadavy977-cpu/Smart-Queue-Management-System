@@ -2,41 +2,29 @@
 {% block title %}Sign in · Queuewise{% endblock %}
 {% block content %}
 <section class="auth-layout row justify-content-center align-items-center">
-    <div class="col-12 col-md-9 col-lg-7 col-xl-6">
-        <div class="auth-card row g-0 overflow-hidden">
-            <div class="col-lg-5 auth-aside d-none d-lg-flex flex-column justify-content-between">
+    <div class="col-12 col-sm-10 col-md-7 col-lg-5">
+        <article class="auth-card auth-card-clean p-4 p-md-5">
+            <span class="auth-mark" aria-hidden="true">Q</span>
+            <span class="eyebrow d-block mt-4">MEMBER ACCESS</span>
+            <h1 class="section-title mt-2">Welcome back</h1>
+            <p class="text-secondary mb-4">Sign in to view and manage your tokens.</p>
+            <form id="login-form" class="vstack gap-3" method="post" action="{{ url_for('pages.login_page') }}" novalidate>
                 <div>
-                    <span class="eyebrow eyebrow-light">YOUR QUEUE, YOUR PACE</span>
-                    <h1 class="auth-aside-title mt-3">Good to see you again.</h1>
-                    <p class="auth-aside-copy">Check your token, follow the live queue, and plan your visit.</p>
+                    <label class="form-label" for="login-email">Email address</label>
+                    <input class="form-control form-control-lg" id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required>
                 </div>
-                <div class="aside-stat">
-                    <span class="aside-stat-mark">↗</span>
-                    <span>Stay up to date<br>without standing in line.</span>
+                <div>
+                    <label class="form-label" for="login-password">Password</label>
+                    <input class="form-control form-control-lg" id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
                 </div>
-            </div>
-            <div class="col-12 col-lg-7 p-4 p-md-5">
-                <span class="eyebrow">WELCOME BACK</span>
-                <h2 class="section-title mt-2">Sign in</h2>
-                <p class="text-secondary mb-4">Use your registered email and password.</p>
-                <form id="login-form" class="vstack gap-3" method="post" action="{{ url_for('pages.login_page') }}" novalidate>
-                    <div>
-                        <label class="form-label" for="login-email">Email address</label>
-                        <input class="form-control form-control-lg" id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required>
-                    </div>
-                    <div>
-                        <label class="form-label" for="login-password">Password</label>
-                        <input class="form-control form-control-lg" id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
-                    </div>
-                    <button class="btn btn-brand btn-lg mt-2" type="submit">
-                        <span class="button-label">Sign in</span>
-                        <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
-                    </button>
-                </form>
-                <p class="small text-secondary mt-4 mb-0">New here? <a href="{{ url_for('pages.register_page') }}" class="link-brand fw-semibold">Create an account</a></p>
-                <p class="small text-secondary mt-2 mb-0">Administrator? <a href="{{ url_for('pages.admin_login_page') }}" class="link-brand fw-semibold">Use admin sign in</a></p>
-            </div>
-        </div>
+                <button class="btn btn-brand btn-lg mt-2" type="submit">
+                    <span class="button-label">Sign in</span>
+                    <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
+                </button>
+            </form>
+            <p class="small text-secondary mt-4 mb-0">New here? <a href="{{ url_for('pages.register_page') }}" class="link-brand fw-semibold">Create an account</a></p>
+            <p class="small text-secondary mt-2 mb-0">Administrator? <a href="{{ url_for('pages.admin_login_page') }}" class="link-brand fw-semibold">Use admin sign in</a></p>
+        </article>
     </div>
 </section>
 {% endblock %}

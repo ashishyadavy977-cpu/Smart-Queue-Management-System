@@ -1,7 +1,9 @@
 import math
+from io import BytesIO
 
 import mysql.connector
-from flask import Blueprint, g, jsonify, request
+import qrcode
+from flask import Blueprint, g, jsonify, make_response, request
 
 from database import dict_cursor, transaction
 from routes.common import (
@@ -13,6 +15,7 @@ from routes.common import (
     parse_positive_int,
     read_json,
 )
+from routes.token_verification import make_token_verification_reference
 
 tokens_bp = Blueprint("tokens", __name__, url_prefix="/api")
 TOKEN_COLUMNS = (
@@ -163,6 +166,22 @@ def token_live_status(token_id):
         )
         serving = cursor.fetchall()
 
+        cursor.execute(
+            "SELECT COUNT(*) AS count FROM tokens "
+            "WHERE service_id = %s AND token_date = %s AND status = 'waiting'",
+            (token["service_id"], token["token_date"]),
+        )
+        waiting_total = cursor.fetchone()["count"]
+        cursor.execute(
+            "SELECT token_number, priority_type FROM tokens "
+            "WHERE service_id = %s AND token_date = %s AND status = 'waiting' "
+            "ORDER BY CASE priority_type "
+            "WHEN 'emergency' THEN 0 WHEN 'senior' THEN 1 ELSE 2 END, "
+            "created_at, token_number LIMIT 1",
+            (token["service_id"], token["token_date"]),
+        )
+        next_waiting = cursor.fetchone()
+
         people_ahead = None
         average_service_seconds = None
         estimated_wait_minutes = None
@@ -218,9 +237,33 @@ def token_live_status(token_id):
     return jsonify(
         token=token,
         current_serving=serving,
+        next_waiting=next_waiting,
+        waiting_total=waiting_total,
         people_ahead=people_ahead,
         estimated_wait_minutes=estimated_wait_minutes,
     )
+
+
+@tokens_bp.get("/tokens/<int:token_id>/qr")
+@auth_required()
+def token_qr_code(token_id):
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT token_id FROM tokens WHERE token_id = %s AND user_id = %s",
+            (token_id, g.current_user["user_id"]),
+        )
+        token = cursor.fetchone()
+    if token is None:
+        return fail("Token not found.", 404, "not_found")
+
+    reference = make_token_verification_reference(token["token_id"])
+    image = qrcode.make(reference)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    response = make_response(buffer.getvalue())
+    response.headers["Content-Type"] = "image/png"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @tokens_bp.get("/tokens/history")

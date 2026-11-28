@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Queue analytics · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">ADMINISTRATION</span><h1 class="page-title mt-2">Queue analytics</h1><p class="page-subtitle mb-0">Daily activity and service performance from queue records.</p></div>
+    <label class="visually-hidden" for="analytics-period">Analytics period</label>
+    <select class="form-select analytics-period" id="analytics-period"><option value="daily">Today</option><option value="monthly">This month</option></select>
+</section>
+<section class="row g-3 mb-4" aria-label="Queue totals">
+    <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Total tokens</span><strong class="metric-value" id="analytics-total">—</strong></article></div>
+    <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Waiting</span><strong class="metric-value" id="analytics-waiting">—</strong></article></div>
+    <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Completed</span><strong class="metric-value" id="analytics-completed">—</strong></article></div>
+    <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Cancelled</span><strong class="metric-value" id="analytics-cancelled">—</strong></article></div>
+</section>
+<section class="row g-4">
+    <div class="col-12 col-xl-7"><article class="content-card"><div class="card-heading"><div><span class="eyebrow">SERVICE VOLUME</span><h2 class="card-title mt-1">Tokens by service</h2></div></div><div class="analytics-chart-wrap"><canvas id="analytics-service-chart" aria-label="Tokens by service"></canvas></div></article></div>
+    <div class="col-12 col-xl-5"><article class="content-card"><div class="card-heading"><div><span class="eyebrow">QUEUE STATUS</span><h2 class="card-title mt-1">Status distribution</h2></div></div><div class="analytics-chart-wrap"><canvas id="analytics-status-chart" aria-label="Token status distribution"></canvas></div></article></div>
+</section>
+<section class="content-card mt-4">
+    <div class="card-heading"><div><span class="eyebrow">SERVICE DETAIL</span><h2 class="card-title mt-1">Performance summary</h2></div><span id="analytics-date-range" class="token-meta"></span></div>
+    <div class="table-responsive"><table class="table history-table align-middle mb-0"><thead><tr><th>Service</th><th>Total</th><th>Waiting</th><th>Completed</th><th>Average wait</th><th>Average service</th></tr></thead><tbody id="analytics-service-body"><tr><td colspan="6" class="table-loading">Loading analytics…</td></tr></tbody></table></div>
+</section>
+{% endblock %}
+{% block page_scripts %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>{% endblock %}

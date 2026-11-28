@@ -1,13 +1,13 @@
 :root {
-    --admin-sidebar: #17243b;
-    --admin-sidebar-muted: #9aa8bf;
-    --admin-accent: #526fe0;
+    --admin-sidebar: #173d70;
+    --admin-sidebar-muted: #b6c7dc;
+    --admin-accent: #2b67ca;
 }
 
 .admin-body {
     display: block;
     min-width: 320px;
-    background: #f3f5fa;
+    background: #f4f7fb;
 }
 
 .admin-shell {
@@ -39,7 +39,7 @@
     color: #fff;
     font-size: 1.11rem;
     font-weight: 750;
-    letter-spacing: -0.035em;
+    letter-spacing: 0;
     text-decoration: none;
 }
 
@@ -214,6 +214,42 @@
     margin-left: auto;
 }
 
+.topbar-account {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding-left: 1rem;
+    border-left: 1px solid #e8ecf3;
+}
+
+.topbar-account-copy strong,
+.topbar-account-copy small {
+    display: block;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.topbar-account-copy strong {
+    color: var(--ink);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.topbar-account-copy small {
+    margin-top: 0.08rem;
+    color: #8591a4;
+    font-size: 0.67rem;
+}
+
+.queue-qr-video {
+    width: 100%;
+    max-height: 320px;
+    border-radius: 6px;
+    background: #111;
+}
+
 .admin-live {
     display: inline-flex;
     align-items: center;
@@ -246,7 +282,7 @@
 
 .admin-section {
     scroll-margin-top: 95px;
-    margin-bottom: 3rem;
+    margin-bottom: 2.4rem;
 }
 
 .admin-page-heading,
@@ -261,9 +297,9 @@
 .admin-page-title {
     margin: 0.28rem 0 0.35rem;
     color: var(--ink);
-    font-size: clamp(1.7rem, 3vw, 2.15rem);
+    font-size: 2.05rem;
     font-weight: 760;
-    letter-spacing: -0.055em;
+    letter-spacing: 0;
 }
 
 .admin-section-title {
@@ -271,7 +307,7 @@
     color: var(--ink);
     font-size: 1.5rem;
     font-weight: 740;
-    letter-spacing: -0.045em;
+    letter-spacing: 0;
 }
 
 .section-intro .page-subtitle {
@@ -302,11 +338,11 @@
 .admin-metric {
     position: relative;
     display: flex;
-    min-height: 142px;
+    min-height: 128px;
     flex-direction: column;
     padding: 1rem 1.05rem;
     border: 1px solid #e5eaf2;
-    border-radius: 15px;
+    border-radius: 8px;
     background: #fff;
     box-shadow: 0 8px 24px rgba(28, 43, 69, 0.035);
 }
@@ -323,7 +359,7 @@
 }
 
 .icon-users { color: #4164d4; background: #edf1ff; }
-.icon-tokens { color: #7754bf; background: #f3edff; }
+.icon-tokens { color: #3567be; background: #edf4ff; }
 .icon-waiting { color: #a16d16; background: #fff5df; }
 .icon-serving { color: #3376ad; background: #eaf5fc; }
 .icon-completed { color: #25815c; background: #eaf8f1; }
@@ -339,7 +375,7 @@
     color: var(--ink);
     font-size: 1.55rem;
     font-weight: 770;
-    letter-spacing: -0.045em;
+    letter-spacing: 0;
 }
 
 .admin-metric small {
@@ -351,7 +387,7 @@
 .admin-card {
     padding: 1.15rem 1.2rem;
     border: 1px solid #e5eaf2;
-    border-radius: 15px;
+    border-radius: 8px;
     background: #fff;
     box-shadow: 0 8px 24px rgba(28, 43, 69, 0.035);
 }
@@ -369,7 +405,7 @@
     color: var(--ink);
     font-size: 1rem;
     font-weight: 730;
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
 }
 
 .admin-text-link {
@@ -385,11 +421,26 @@
 }
 
 .chart-wrap-short {
-    min-height: 220px;
+    height: 190px;
+    min-height: 190px;
 }
 
 .chart-wrap canvas {
     max-width: 100%;
+}
+
+.overview-queue-table {
+    min-width: 560px;
+}
+
+.overview-queue-table thead th:first-child,
+.overview-queue-table tbody td:first-child {
+    padding-left: 0.9rem;
+}
+
+.overview-queue-table tbody td {
+    padding-top: 0.62rem;
+    padding-bottom: 0.62rem;
 }
 
 .admin-table {
@@ -417,6 +468,10 @@
 
 .admin-table tbody tr:last-child td {
     border-bottom: 0;
+}
+
+.admin-table tbody tr:hover {
+    background: #f7faff;
 }
 
 .table-loading {
@@ -507,7 +562,7 @@
     height: 100%;
     padding: 0.9rem 1rem;
     border: 1px solid #e5eaf2;
-    border-radius: 12px;
+    border-radius: 8px;
     background: #fff;
 }
 
@@ -533,7 +588,7 @@
 
 .modal-content {
     border: 1px solid #e7ebf2;
-    border-radius: 16px;
+    border-radius: 8px;
     box-shadow: 0 22px 65px rgba(20, 32, 54, 0.2);
 }
 
@@ -575,7 +630,21 @@
         padding-top: 1.35rem;
     }
 
+    .admin-page-title {
+        font-size: 1.8rem;
+    }
+
     .topbar-right .admin-live {
+        display: none;
+    }
+
+    .topbar-account {
+        gap: 0;
+        padding-left: 0;
+        border-left: 0;
+    }
+
+    .topbar-account-copy {
         display: none;
     }
 

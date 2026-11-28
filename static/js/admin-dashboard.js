@@ -10,6 +10,8 @@
     let services = [];
     let counters = [];
     let queueRefreshTimer = null;
+    let qrScanStream = null;
+    let qrScanFrame = null;
     const charts = {};
 
     class ApiError extends Error {
@@ -171,7 +173,7 @@
                 labels: serviceRows.map((service) => service.name),
                 datasets: [
                     { label: "Waiting", data: serviceRows.map((service) => service.waiting), backgroundColor: "#e9b64d", borderRadius: 5 },
-                    { label: "Serving", data: serviceRows.map((service) => service.serving), backgroundColor: "#6680e9", borderRadius: 5 },
+                    { label: "Serving", data: serviceRows.map((service) => service.serving), backgroundColor: "#2563d9", borderRadius: 5 },
                     { label: "Completed", data: serviceRows.map((service) => service.completed), backgroundColor: "#53ae84", borderRadius: 5 },
                 ],
             },
@@ -195,7 +197,7 @@
                         summary.cancelled_tokens,
                         summary.skipped_tokens,
                     ],
-                    backgroundColor: ["#e9b64d", "#6680e9", "#53ae84", "#d56b78", "#a886c9"],
+                    backgroundColor: ["#e9b64d", "#2563d9", "#53ae84", "#d56b78", "#8b9bb1"],
                     borderWidth: 0,
                     hoverOffset: 5,
                 }],
@@ -526,6 +528,117 @@
         }
     }
 
+    function renderOverviewQueue(tokens) {
+        const body = document.getElementById("overview-queue-body");
+        const activeTokens = tokens
+            .filter((token) => token.status === "serving" || token.status === "waiting")
+            .slice(0, 5);
+        body.replaceChildren();
+        if (!activeTokens.length) {
+            emptyRow(body, 4, "No active tokens in today's queue.");
+            return;
+        }
+        activeTokens.forEach((token) => {
+            const row = document.createElement("tr");
+            row.append(
+                makeElement("td", "fw-semibold", `#${token.token_number}`),
+                tableCell(token.service_name),
+                tableCell(token.counter_name || "Waiting for a counter"),
+            );
+            const status = document.createElement("td");
+            status.append(statusBadge(token.status));
+            row.append(status);
+            body.append(row);
+        });
+    }
+
+    function stopQrScanner() {
+        if (qrScanFrame !== null) {
+            window.cancelAnimationFrame(qrScanFrame);
+            qrScanFrame = null;
+        }
+        qrScanStream?.getTracks().forEach((track) => track.stop());
+        qrScanStream = null;
+        const video = document.getElementById("qr-scan-video");
+        video.srcObject = null;
+        video.classList.add("d-none");
+        document.getElementById("start-qr-scan").textContent = "Start camera scanner";
+    }
+
+    async function scanQrFrame(detector) {
+        if (!qrScanStream) return;
+        try {
+            const codes = await detector.detect(document.getElementById("qr-scan-video"));
+            if (!qrScanStream) return;
+            if (codes.length) {
+                document.getElementById("verification-reference").value = codes[0].rawValue;
+                stopQrScanner();
+                document.getElementById("verify-token-form").requestSubmit();
+                return;
+            }
+        } catch {
+            stopQrScanner();
+            showAlert("The QR scanner stopped unexpectedly. You can enter the reference manually.", "warning");
+            return;
+        }
+        qrScanFrame = window.requestAnimationFrame(() => scanQrFrame(detector));
+    }
+
+    async function toggleQrScanner() {
+        if (qrScanStream) {
+            stopQrScanner();
+            return;
+        }
+        if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) {
+            showAlert("Camera QR scanning is not supported in this browser. Use a scanner to enter the QR reference.", "warning");
+            return;
+        }
+        try {
+            const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+            qrScanStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: "environment" } },
+                audio: false,
+            });
+            const video = document.getElementById("qr-scan-video");
+            video.srcObject = qrScanStream;
+            video.classList.remove("d-none");
+            document.getElementById("start-qr-scan").textContent = "Stop camera scanner";
+            await video.play();
+            scanQrFrame(detector);
+        } catch {
+            stopQrScanner();
+            showAlert("Could not start the camera. Check browser permissions and use HTTPS or localhost.", "warning");
+        }
+    }
+
+    async function verifyToken(event) {
+        event.preventDefault();
+        const input = document.getElementById("verification-reference");
+        const reference = input.value.trim();
+        const button = document.getElementById("verify-token-button");
+        const result = document.getElementById("token-verification-result");
+        if (!reference) return;
+
+        button.disabled = true;
+        result.className = "mt-3";
+        result.textContent = "";
+        try {
+            const data = await api("/api/queue/verify", {
+                method: "POST",
+                body: { verification_reference: reference },
+            });
+            result.className = "alert alert-success mt-3 mb-0";
+            result.textContent = `Token #${data.token.token_number} verified · ${data.token.service_name} · ${data.token.status}`;
+            input.value = "";
+        } catch (error) {
+            result.className = "alert alert-danger mt-3 mb-0";
+            result.textContent = error.message || "Token verification failed.";
+            handleError(error);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
     function makeActionButton(label, className, action) {
         const button = makeElement("button", `btn btn-sm ${className}`, label);
         button.type = "button";
@@ -603,6 +716,8 @@
             actions.append(makeActionButton("Complete", "btn-success", () => changeTokenStatus(token.token_id, "completed")));
             actions.append(makeActionButton("Skip", "btn-outline-secondary", () => changeTokenStatus(token.token_id, "skipped")));
             actions.append(makeActionButton("Cancel", "btn-outline-danger", () => changeTokenStatus(token.token_id, "cancelled")));
+        } else if (token.status === "skipped") {
+            actions.append(makeActionButton("Requeue", "btn-outline-brand", () => changeTokenStatus(token.token_id, "waiting")));
         }
         actionsCell.append(actions);
         row.append(actionsCell);
@@ -611,14 +726,16 @@
 
     async function loadQueue() {
         const body = document.getElementById("queue-table-body");
-        const [waiting, serving] = await Promise.all([
+        const [waiting, serving, skipped] = await Promise.all([
             api("/api/queue?status=waiting&limit=100"),
             api("/api/queue?status=serving&limit=100"),
+            api("/api/queue?status=skipped&limit=100"),
         ]);
-        const tokens = [...serving.tokens, ...waiting.tokens];
+        const tokens = [...serving.tokens, ...waiting.tokens, ...skipped.tokens];
+        renderOverviewQueue(tokens);
         body.replaceChildren();
         if (!tokens.length) {
-            emptyRow(body, 7, "There are no waiting or serving tokens today.");
+            emptyRow(body, 7, "There are no waiting, serving, or skipped tokens today.");
         } else {
             tokens.forEach((token) => body.append(renderQueueRow(token)));
         }
@@ -681,7 +798,7 @@
                 datasets: [{
                     label: "Tokens",
                     data: rows.map((service) => service.total),
-                    backgroundColor: "#6680e9",
+                    backgroundColor: "#2563d9",
                     borderRadius: 6,
                     maxBarThickness: 38,
                 }],
@@ -703,7 +820,7 @@
                 labels: ["Waiting", "Serving", "Completed", "Cancelled", "Skipped"],
                 datasets: [{
                     data: [totals.waiting, totals.serving, totals.completed, totals.cancelled, totals.skipped],
-                    backgroundColor: ["#e9b64d", "#6680e9", "#53ae84", "#d56b78", "#a886c9"],
+                    backgroundColor: ["#e9b64d", "#2563d9", "#53ae84", "#d56b78", "#8b9bb1"],
                     borderWidth: 0,
                     hoverOffset: 5,
                 }],
@@ -819,6 +936,8 @@
         document.getElementById("counter-form").addEventListener("submit", saveCounter);
         document.getElementById("priority-form").addEventListener("submit", savePriority);
         document.getElementById("call-next-form").addEventListener("submit", callNext);
+        document.getElementById("verify-token-form").addEventListener("submit", verifyToken);
+        document.getElementById("start-qr-scan").addEventListener("click", toggleQrScanner);
         document.getElementById("queue-service").addEventListener("change", updateQueueCounters);
         document.getElementById("refresh-queue-button").addEventListener("click", async () => {
             try { await loadQueue(); } catch (error) { handleError(error); }
@@ -865,6 +984,7 @@
         }, 10000);
         window.addEventListener("beforeunload", () => {
             if (queueRefreshTimer) window.clearInterval(queueRefreshTimer);
+            stopQrScanner();
         });
     }
 

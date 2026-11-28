@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Help and support · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">HELP CENTRE</span><h1 class="page-title mt-2">Help and support</h1><p class="page-subtitle mb-0">Quick answers for booking and following a service token.</p></div>
+</section>
+<section class="row g-4">
+    <div class="col-12 col-lg-7">
+        <article class="content-card">
+            <div class="card-heading"><div><span class="eyebrow">COMMON QUESTIONS</span><h2 class="card-title mt-1">Using the queue</h2></div></div>
+            <div class="support-faq-list">
+                <details class="support-faq"><summary>How do I get a token?</summary><p>Sign in, open Services or Book a token, select an active service, and submit the booking form. Your token appears in My tokens.</p></details>
+                <details class="support-faq"><summary>How do I follow my place in line?</summary><p>Open Live queue from your account. The selected token status, serving counters, waiting count, and estimate refresh automatically while it is active.</p></details>
+                <details class="support-faq"><summary>What does the waiting-time estimate mean?</summary><p>It is an estimate based on recent completed service durations, queue position, and active counters. Actual waiting time can differ.</p></details>
+                <details class="support-faq"><summary>Can I cancel a token?</summary><p>A token can be cancelled from its live queue page while it is still waiting. Contact the institution's service staff if you need help with a token already being served.</p></details>
+                <details class="support-faq"><summary>What should I do if the page does not load?</summary><p>Refresh the page and check that the institution's queue service is available. If the problem continues, contact the institution's support staff.</p></details>
+            </div>
+        </article>
+    </div>
+    <div class="col-12 col-lg-5">
+        <article class="content-card support-contact-card">
+            <span class="eyebrow">NEED ASSISTANCE?</span>
+            <h2 class="card-title mt-2">Contact your service desk</h2>
+            <p class="page-subtitle mt-2 mb-0">For account access, service availability, or a token that needs staff attention, contact the institution operating this queue.</p>
+        </article>
+    </div>
+</section>
+{% endblock %}

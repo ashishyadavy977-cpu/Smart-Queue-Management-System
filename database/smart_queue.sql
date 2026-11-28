@@ -108,8 +108,8 @@ CREATE TABLE IF NOT EXISTS tokens (
         ON DELETE RESTRICT,
     CONSTRAINT fk_tokens_user
         FOREIGN KEY (user_id) REFERENCES users (user_id)
-        ON UPDATE CASCADE
-        ON DELETE SET NULL,
+        ON UPDATE RESTRICT
+        ON DELETE RESTRICT,
     CONSTRAINT fk_tokens_service_counter
         FOREIGN KEY (service_id, counter_id)
         REFERENCES counters (service_id, counter_id)

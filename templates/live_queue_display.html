@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Public live queue · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">PUBLIC DISPLAY</span>
+        <h1 class="page-title mt-2">Live queue</h1>
+        <p class="page-subtitle mb-0">Current calls and waiting tokens by service.</p>
+    </div>
+    <span class="live-indicator"><span class="live-dot"></span> Auto-updating</span>
+</section>
+<section class="content-card mb-4">
+    <div class="row align-items-end g-3">
+        <div class="col-12 col-md-6 col-lg-4">
+            <label class="form-label" for="display-service-select">Service</label>
+            <select class="form-select" id="display-service-select"><option value="">All services</option></select>
+        </div>
+        <div class="col-auto"><span class="queue-refresh-label">Updated <time id="display-updated-at">—</time></span></div>
+    </div>
+</section>
+<section class="announcement-strip mb-4" aria-label="Queue announcements">
+    <strong>Announcements</strong>
+    <div id="queue-announcements" class="announcement-list"><span class="token-meta">Loading announcements…</span></div>
+</section>
+<section class="mb-4">
+    <div class="section-intro"><div><span class="eyebrow">AT THE COUNTER</span><h2 class="section-title mt-1">Currently serving</h2></div></div>
+    <div id="display-serving" class="row g-3" aria-live="polite"><div class="col-12"><div class="content-card loading-state">Loading live queue…</div></div></div>
+</section>
+<section class="mb-4">
+    <div class="section-intro"><div><span class="eyebrow">UP NEXT</span><h2 class="section-title mt-1">Next tokens</h2></div><span class="waiting-count"><strong id="display-waiting-total">—</strong> waiting</span></div>
+    <div id="display-next" class="row g-3" aria-live="polite"></div>
+</section>
+<section class="content-card">
+    <div class="card-heading"><div><span class="eyebrow">WAITING AREA</span><h2 class="card-title mt-1">Waiting queue</h2></div></div>
+    <div class="table-responsive"><table class="table history-table align-middle mb-0">
+        <thead><tr><th>Token</th><th>Service</th><th>Priority</th><th>Status</th></tr></thead>
+        <tbody id="display-waiting-body"><tr><td colspan="4" class="table-loading">Loading waiting tokens…</td></tr></tbody>
+    </table></div>
+</section>
+{% endblock %}

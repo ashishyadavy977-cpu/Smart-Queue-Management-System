@@ -160,10 +160,17 @@ as a production server.
 
 `config.py` reads `SECRET_KEY`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`,
 `MYSQL_PASSWORD`, and `MYSQL_DATABASE` from the process environment. The
-application refuses to start without a 32-character secret key and the
-database settings. `MYSQL_PORT` defaults to 3306. Set `FLASK_DEBUG=1` only
-for local development. Session cookies are HTTP-only and SameSite=Lax; the
-secure-cookie flag defaults on and should remain enabled over HTTPS.
+application requires a 32-character secret key and database settings when it
+is imported by a WSGI server or Flask CLI. For convenience, direct development
+execution with `python app.py` generates a temporary secret and fills missing
+MySQL settings with `127.0.0.1:3306`, user `root`, an empty password, and
+database `smart_queue_db`. It prints warnings when using these defaults. The
+temporary key invalidates sessions on restart; configure a persistent secret
+and the correct MySQL credentials for regular use. Direct HTTP development
+also defaults `SESSION_COOKIE_SECURE` to `0`; set it to `1` when serving over
+HTTPS. The database and schema must still be running and initialized.
+`MYSQL_PORT` defaults to 3306. Set `FLASK_DEBUG=1` only for local development.
+Session cookies are HTTP-only and SameSite=Lax.
 
 `database.py` reuses one connection per Flask request, closes it during
 teardown, and provides a transaction context manager. Database exceptions are
@@ -178,13 +185,21 @@ requests. Registration and login rotate the session and return a fresh
 `csrf_token`; use it for subsequent state-changing requests. Authenticated
 requests use the Flask session cookie.
 
-The user-panel pages are `/register`, `/login`, `/dashboard`, `/services`,
-`/book-token`, `/history`, and `/live-queue`. Forms submit JSON to these
+The customer pages are `/register`, `/login`, `/dashboard`, `/services`,
+`/book-token`, `/history`, `/live-queue`, `/live-display`, `/service-info`,
+`/help`, and `/about`. Administrator pages include `/admin`, `/operator`,
+`/verify-token`, and `/admin/analytics`. Forms submit JSON to these
 backend endpoints using the session cookie and CSRF header. Live status
 refreshes every ten seconds while the selected token is waiting or serving.
 Wait estimates use completed token durations from the previous 30 days; the
 panel shows that an estimate is unavailable until real history exists rather
 than displaying a fabricated wait.
+
+Each token has an owner-authenticated QR image at
+`GET /api/tokens/<id>/qr`. The QR contains only a signed token verification
+reference, not user information. Administrators can scan it in Queue control
+or submit the reference to `POST /api/queue/verify`; the backend verifies the
+signature and confirms the token record exists before returning its status.
 
 | Area | Routes |
 |---|---|
@@ -194,8 +209,8 @@ than displaying a fabricated wait.
 | Dashboard | `GET /api/dashboard` |
 | Services | `GET /api/services`, `GET /api/services/<id>`, admin `GET /api/services/admin`, `POST /api/services`, `PATCH /api/services/<id>`, `DELETE /api/services/<id>` (archives) |
 | Counters | `GET /api/counters`, admin `GET /api/counters/admin`, `POST /api/counters`, `PATCH /api/counters/<id>`, `DELETE /api/counters/<id>` (archives) |
-| Tokens | `POST /api/tokens`, `GET /api/tokens`, `GET /api/tokens/history`, `GET /api/tokens/<id>/status`, `PATCH /api/tokens/<id>/cancel`, admin `GET /api/admin/tokens/history` |
-| Queue | Admin `GET /api/queue`, `POST /api/queue/next`, `PATCH /api/queue/tokens/<id>/status`, `PATCH /api/queue/tokens/<id>/priority` |
+| Tokens | `POST /api/tokens`, `GET /api/tokens`, `GET /api/tokens/history`, `GET /api/tokens/<id>/status`, `GET /api/tokens/<id>/qr`, `PATCH /api/tokens/<id>/cancel`, admin `GET /api/admin/tokens/history` |
+| Queue | Public `GET /api/queue/display`; admin `GET /api/queue`, `POST /api/queue/next`, `POST /api/queue/verify`, `POST /api/queue/tokens/<id>/recall`, `PATCH /api/queue/tokens/<id>/status`, `PATCH /api/queue/tokens/<id>/priority` |
 | Reports | Admin `GET /api/reports?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` |
 
 Users can only access their own tokens/history and create normal-priority

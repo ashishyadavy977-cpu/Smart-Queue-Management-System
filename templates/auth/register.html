@@ -2,53 +2,41 @@
 {% block title %}Create account · Queuewise{% endblock %}
 {% block content %}
 <section class="auth-layout row justify-content-center align-items-center">
-    <div class="col-12 col-md-10 col-lg-8 col-xl-7">
-        <div class="auth-card row g-0 overflow-hidden">
-            <div class="col-lg-5 auth-aside d-none d-lg-flex flex-column justify-content-between">
+    <div class="col-12 col-sm-11 col-md-9 col-lg-7 col-xl-6">
+        <article class="auth-card auth-card-clean auth-card-register p-4 p-md-5">
+            <span class="auth-mark" aria-hidden="true">Q</span>
+            <span class="eyebrow d-block mt-4">NEW ACCOUNT</span>
+            <h1 class="section-title mt-2">Create your account</h1>
+            <p class="text-secondary mb-4">Register to book and track service tokens.</p>
+            <form id="register-form" class="vstack gap-3" method="post" action="{{ url_for('pages.register_page') }}" novalidate>
                 <div>
-                    <span class="eyebrow eyebrow-light">WELCOME ABOARD</span>
-                    <h1 class="auth-aside-title mt-3">Your time is worth more.</h1>
-                    <p class="auth-aside-copy">Join the queue from anywhere and keep your day moving.</p>
+                    <label class="form-label" for="register-name">Full name</label>
+                    <input class="form-control form-control-lg" id="register-name" name="full_name" autocomplete="name" maxlength="120" required>
                 </div>
-                <div class="aside-stat">
-                    <span class="aside-stat-mark">01</span>
-                    <span>Book a service<br>when it suits you.</span>
+                <div>
+                    <label class="form-label" for="register-email">Email address</label>
+                    <input class="form-control form-control-lg" id="register-email" name="email" type="email" autocomplete="email" maxlength="254" required>
                 </div>
-            </div>
-            <div class="col-12 col-lg-7 p-4 p-md-5">
-                <span class="eyebrow">GET STARTED</span>
-                <h2 class="section-title mt-2">Create your account</h2>
-                <p class="text-secondary mb-4">A few details and you’re ready to join the queue.</p>
-                <form id="register-form" class="vstack gap-3" method="post" action="{{ url_for('pages.register_page') }}" novalidate>
-                    <div>
-                        <label class="form-label" for="register-name">Full name</label>
-                        <input class="form-control form-control-lg" id="register-name" name="full_name" autocomplete="name" maxlength="120" required>
-                    </div>
-                    <div>
-                        <label class="form-label" for="register-email">Email address</label>
-                        <input class="form-control form-control-lg" id="register-email" name="email" type="email" autocomplete="email" maxlength="254" required>
-                    </div>
-                    <div>
-                        <label class="form-label" for="register-phone">Phone <span class="text-secondary fw-normal">(optional)</span></label>
-                        <input class="form-control form-control-lg" id="register-phone" name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="25" pattern="[0-9+(). -]{7,25}" title="Enter a phone number using digits and common phone punctuation.">
-                    </div>
-                    <div>
-                        <label class="form-label" for="register-password">Password</label>
-                        <input class="form-control form-control-lg" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required aria-describedby="password-hint">
-                        <div class="form-text" id="password-hint">Use at least 12 characters.</div>
-                    </div>
-                    <div>
-                        <label class="form-label" for="register-confirm-password">Confirm password</label>
-                        <input class="form-control form-control-lg" id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required>
-                    </div>
-                    <button class="btn btn-brand btn-lg mt-2" type="submit">
-                        <span class="button-label">Create account</span>
-                        <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
-                    </button>
-                </form>
-                <p class="small text-secondary mt-4 mb-0">Already registered? <a href="{{ url_for('pages.login_page') }}" class="link-brand fw-semibold">Sign in</a></p>
-            </div>
-        </div>
+                <div>
+                    <label class="form-label" for="register-phone">Phone <span class="text-secondary fw-normal">(optional)</span></label>
+                    <input class="form-control form-control-lg" id="register-phone" name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="25" pattern="[0-9+(). -]{7,25}" title="Enter a phone number using digits and common phone punctuation.">
+                </div>
+                <div>
+                    <label class="form-label" for="register-password">Password</label>
+                    <input class="form-control form-control-lg" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required aria-describedby="password-hint">
+                    <div class="form-text" id="password-hint">Use at least 12 characters.</div>
+                </div>
+                <div>
+                    <label class="form-label" for="register-confirm-password">Confirm password</label>
+                    <input class="form-control form-control-lg" id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required>
+                </div>
+                <button class="btn btn-brand btn-lg mt-2" type="submit">
+                    <span class="button-label">Create account</span>
+                    <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
+                </button>
+            </form>
+            <p class="small text-secondary mt-4 mb-0">Already registered? <a href="{{ url_for('pages.login_page') }}" class="link-brand fw-semibold">Sign in</a></p>
+        </article>
     </div>
 </section>
 {% endblock %}

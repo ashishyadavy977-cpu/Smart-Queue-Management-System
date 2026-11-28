@@ -42,7 +42,20 @@ def summary():
             "FROM tokens WHERE token_date = CURDATE()"
         )
         token_counts = cursor.fetchone()
-    return jsonify(total_users=total_users, **token_counts)
+        cursor.execute(
+            "SELECT s.service_id, s.service_code, s.name, "
+            "COALESCE(SUM(t.status = 'waiting'), 0) AS waiting, "
+            "COALESCE(SUM(t.status = 'serving'), 0) AS serving, "
+            "COALESCE(SUM(t.status = 'completed'), 0) AS completed "
+            "FROM services AS s "
+            "LEFT JOIN tokens AS t ON t.service_id = s.service_id "
+            "AND t.token_date = CURDATE() "
+            "WHERE s.is_active = TRUE "
+            "GROUP BY s.service_id, s.service_code, s.name "
+            "ORDER BY s.name"
+        )
+        services = cursor.fetchall()
+    return jsonify(total_users=total_users, services=services, **token_counts)
 
 
 @admin_bp.get("/users")

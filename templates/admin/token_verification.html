@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Token verification · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">SECURE CHECK-IN</span><h1 class="page-title mt-2">Token verification</h1><p class="page-subtitle mb-0">Scan the token QR or enter its signed verification reference.</p></div>
+</section>
+<section class="row justify-content-center">
+    <div class="col-12 col-xl-9">
+        <article class="content-card">
+            <div class="row g-4 align-items-start">
+                <div class="col-12 col-lg-5">
+                    <div class="verification-camera-wrap">
+                        <video id="verification-video" class="d-none" autoplay playsinline aria-label="QR scanner camera preview"></video>
+                        <div id="verification-camera-placeholder" class="verification-camera-placeholder"><span aria-hidden="true">▣</span><span>Camera scanner is off</span></div>
+                    </div>
+                    <button class="btn btn-outline-brand w-100 mt-3" id="verification-camera-toggle" type="button">Start camera scanner</button>
+                </div>
+                <div class="col-12 col-lg-7">
+                    <span class="eyebrow">VERIFY A TOKEN</span>
+                    <h2 class="card-title mt-2 mb-3">Scan or enter reference</h2>
+                    <form id="verification-form">
+                        <label class="form-label" for="verification-reference">Signed verification reference</label>
+                        <input class="form-control form-control-lg" id="verification-reference" type="text" maxlength="512" autocomplete="off" required>
+                        <button class="btn btn-brand w-100 mt-3" type="submit" id="verification-submit">Verify token</button>
+                    </form>
+                    <div id="verification-result" class="mt-4" role="status" aria-live="polite"></div>
+                </div>
+            </div>
+        </article>
+    </div>
+</section>
+{% endblock %}

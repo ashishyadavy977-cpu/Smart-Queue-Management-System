@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}About Queuewise · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">ABOUT THE PROJECT</span><h1 class="page-title mt-2">Smart Queue Management System</h1><p class="page-subtitle mb-0">A web application for service tokens and coordinated counter operations.</p></div>
+</section>
+<section class="row g-4">
+    <div class="col-12 col-lg-7"><article class="content-card about-summary-card"><span class="eyebrow">PURPOSE</span><h2 class="card-title mt-2">A clearer way to manage service queues</h2><p class="page-subtitle mt-3">The system lets customers request and follow service tokens while authorized staff manage counters, call the next token, and update queue status. Queue records are stored in MySQL and presented through a responsive web interface.</p><p class="page-subtitle mb-0">The project is implemented with Python Flask, MySQL, HTML, CSS, JavaScript, and Bootstrap 5.</p></article></div>
+    <div class="col-12 col-lg-5"><article class="content-card"><span class="eyebrow">CORE CAPABILITIES</span><ul class="about-capability-list mt-3 mb-0"><li>Service-specific token booking</li><li>Multiple counters and priority ordering</li><li>Live queue polling and waiting estimates</li><li>Signed QR token verification</li><li>Administrative reports and queue history</li></ul></article></div>
+</section>
+{% endblock %}

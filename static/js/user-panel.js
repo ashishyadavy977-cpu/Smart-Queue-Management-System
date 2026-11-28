@@ -507,6 +507,24 @@
         });
     }
 
+    function renderQueueSummary(nextWaiting, waitingTotal) {
+        const container = document.getElementById("queue-summary");
+        container.replaceChildren();
+        [
+            ["Next waiting", nextWaiting ? `#${nextWaiting.token_number}` : "None"],
+            ["Total waiting", waitingTotal],
+        ].forEach(([label, value]) => {
+            const item = document.createElement("div");
+            item.className = "live-detail";
+            const name = document.createElement("span");
+            name.textContent = label;
+            const content = document.createElement("strong");
+            content.textContent = String(value);
+            item.append(name, content);
+            container.append(item);
+        });
+    }
+
     async function refreshLiveStatus() {
         if (!selectedTokenId) return;
         if (liveRefreshTimer) {
@@ -555,11 +573,22 @@
                 item.append(name, content);
                 grid.append(item);
             });
-            details.append(number, service, badgeWrap, grid);
+            const qrPanel = document.createElement("div");
+            qrPanel.className = "token-qr-panel mt-4";
+            const qrLabel = document.createElement("span");
+            qrLabel.className = "d-block mb-2 fw-semibold";
+            qrLabel.textContent = "Token verification QR";
+            const qrImage = document.createElement("img");
+            qrImage.className = "token-qr-image";
+            qrImage.alt = `Verification QR code for token ${token.token_number}`;
+            qrImage.src = `/api/tokens/${encodeURIComponent(token.token_id)}/qr`;
+            qrPanel.append(qrLabel, qrImage);
+            details.append(number, service, badgeWrap, grid, qrPanel);
 
             const cancelButton = document.getElementById("cancel-token-button");
             cancelButton.classList.toggle("d-none", token.status !== "waiting");
             renderCurrentServing(data.current_serving);
+            renderQueueSummary(data.next_waiting, data.waiting_total);
 
             if (token.status === "waiting" || token.status === "serving") {
                 liveRefreshTimer = window.setTimeout(refreshLiveStatus, 10000);
@@ -636,17 +665,25 @@
     }
 
     document.addEventListener("DOMContentLoaded", async () => {
-        document.querySelectorAll(".navbar .nav-link").forEach((link) => {
-            const pathname = new URL(link.href).pathname;
-            if (
-                (page === "dashboard" && pathname === "/dashboard")
-                || (page === "services" && pathname === "/services")
-                || (page === "book-token" && pathname === "/book-token")
-                || (page === "history" && pathname === "/history")
-                || (page === "live-queue" && pathname === "/live-queue")
-            ) {
-                link.classList.add("active");
-            }
+        document.querySelectorAll(".user-nav-link[data-page-link]").forEach((link) => {
+            link.classList.toggle("active", link.dataset.pageLink === page);
+        });
+        const sidebar = document.getElementById("user-sidebar");
+        const backdrop = document.getElementById("user-sidebar-backdrop");
+        const sidebarToggle = document.getElementById("user-sidebar-toggle");
+        const closeSidebar = () => {
+            sidebar?.classList.remove("is-open");
+            backdrop?.classList.remove("is-visible");
+            sidebarToggle?.setAttribute("aria-expanded", "false");
+        };
+        sidebarToggle?.addEventListener("click", () => {
+            const isOpen = sidebar.classList.toggle("is-open");
+            backdrop.classList.toggle("is-visible", isOpen);
+            sidebarToggle.setAttribute("aria-expanded", String(isOpen));
+        });
+        backdrop?.addEventListener("click", closeSidebar);
+        sidebar?.querySelectorAll(".user-nav-link").forEach((link) => {
+            link.addEventListener("click", closeSidebar);
         });
 
         try {

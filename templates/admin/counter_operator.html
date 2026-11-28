@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Counter operator · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">COUNTER OPERATIONS</span><h1 class="page-title mt-2">Operator dashboard</h1><p class="page-subtitle mb-0">Call and manage tokens for an active service counter.</p></div>
+    <span class="live-indicator"><span class="live-dot"></span> Queue refreshes automatically</span>
+</section>
+<section class="content-card mb-4">
+    <div class="row align-items-end g-3">
+        <div class="col-12 col-md-5"><label class="form-label" for="operator-service">Assigned service</label><select class="form-select" id="operator-service" required><option value="">Choose a service</option></select></div>
+        <div class="col-12 col-md-5"><label class="form-label" for="operator-counter">Counter</label><select class="form-select" id="operator-counter" required disabled><option value="">Choose a counter</option></select></div>
+        <div class="col-12 col-md-2"><button class="btn btn-brand w-100" id="operator-call-next" type="button" disabled>Call next</button></div>
+    </div>
+</section>
+<section class="row g-4 mb-4">
+    <div class="col-12 col-xl-5">
+        <article class="content-card operator-current-card h-100" aria-live="polite">
+            <span class="eyebrow">NOW SERVING</span>
+            <div id="operator-current-token" class="operator-current-token">—</div>
+            <div id="operator-current-meta" class="page-subtitle">Select a service and counter.</div>
+            <div class="operator-actions mt-4">
+                <button class="btn btn-outline-brand" id="operator-recall" type="button" disabled>Recall</button>
+                <button class="btn btn-success" id="operator-complete" type="button" disabled>Complete</button>
+                <button class="btn btn-outline-secondary" id="operator-skip" type="button" disabled>Skip</button>
+            </div>
+        </article>
+    </div>
+    <div class="col-12 col-xl-7">
+        <article class="content-card h-100">
+            <div class="card-heading"><div><span class="eyebrow">QUEUE LOAD</span><h2 class="card-title mt-1">Waiting for this service</h2></div><span class="waiting-count"><strong id="operator-waiting-total">—</strong> waiting</span></div>
+            <div class="operator-waiting-list" id="operator-waiting-list" aria-live="polite"><div class="loading-state">Choose a service to load its waiting queue.</div></div>
+        </article>
+    </div>
+</section>
+{% endblock %}

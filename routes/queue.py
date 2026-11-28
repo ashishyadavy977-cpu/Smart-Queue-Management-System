@@ -1,6 +1,7 @@
 from flask import Blueprint, g, jsonify, request
 
 from database import dict_cursor, transaction
+from routes.token_verification import resolve_token_verification_reference
 from routes.common import (
     PRIORITY_TYPES,
     TOKEN_STATUSES,
@@ -12,6 +13,71 @@ from routes.common import (
 )
 
 queue_bp = Blueprint("queue", __name__, url_prefix="/api/queue")
+
+
+@queue_bp.get("/display")
+def public_queue_display():
+    service_value = request.args.get("service_id")
+    service_id = None
+    if service_value:
+        service_id, error = parse_positive_int(service_value, "service_id")
+        if error:
+            return fail(error)
+
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT service_id, service_code, name FROM services "
+            "WHERE is_active = TRUE ORDER BY name"
+        )
+        services = cursor.fetchall()
+        if service_id and not any(service["service_id"] == service_id for service in services):
+            return fail("Active service not found.", 404, "not_found")
+
+        filters = ["t.token_date = CURDATE()"]
+        values = []
+        if service_id:
+            filters.append("t.service_id = %s")
+            values.append(service_id)
+        where_sql = " AND ".join(filters)
+        cursor.execute(
+            "SELECT t.token_number, t.service_id, s.name AS service_name, "
+            "t.counter_id, c.name AS counter_name "
+            "FROM tokens AS t JOIN services AS s ON s.service_id = t.service_id "
+            "LEFT JOIN counters AS c ON c.counter_id = t.counter_id "
+            f"WHERE {where_sql} AND t.status = 'serving' "
+            "ORDER BY t.service_id, t.counter_id, t.token_number",
+            tuple(values),
+        )
+        currently_serving = cursor.fetchall()
+        cursor.execute(
+            "SELECT COUNT(*) AS waiting_total FROM tokens AS t "
+            f"WHERE {where_sql} AND t.status = 'waiting'",
+            tuple(values),
+        )
+        waiting_total = cursor.fetchone()["waiting_total"]
+        cursor.execute(
+            "SELECT t.token_number, t.service_id, s.name AS service_name, "
+            "t.priority_type FROM tokens AS t "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            f"WHERE {where_sql} AND t.status = 'waiting' "
+            "ORDER BY CASE t.priority_type "
+            "WHEN 'emergency' THEN 0 WHEN 'senior' THEN 1 ELSE 2 END, "
+            "t.created_at, t.token_number LIMIT 12",
+            tuple(values),
+        )
+        waiting_queue = cursor.fetchall()
+
+    return jsonify(
+        services=services,
+        currently_serving=currently_serving,
+        next_tokens=waiting_queue[:5],
+        waiting_queue=waiting_queue,
+        waiting_total=waiting_total,
+        announcements=[
+            "Keep your token visible and listen for your number to be called.",
+            "Please proceed to the counter shown beside your token.",
+        ],
+    )
 
 
 @queue_bp.get("")
@@ -51,6 +117,38 @@ def view_queue():
         )
         tokens = cursor.fetchall()
     return jsonify(tokens=tokens, limit=limit, offset=offset)
+
+
+@queue_bp.post("/verify")
+@auth_required(admin=True)
+def verify_token_qr():
+    payload, error = read_json()
+    if error:
+        return error
+    if set(payload) != {"verification_reference"}:
+        return fail("Provide only verification_reference.")
+    reference = payload["verification_reference"]
+    if not isinstance(reference, str) or not reference or len(reference) > 512:
+        return fail("A valid QR verification reference is required.")
+
+    token_id = resolve_token_verification_reference(reference)
+    if token_id is None:
+        return fail("The QR code is invalid or has been altered.", 400, "invalid_qr")
+
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT t.token_number, t.token_date, t.status, t.priority_type, "
+            "s.name AS service_name, c.name AS counter_name "
+            "FROM tokens AS t "
+            "JOIN services AS s ON s.service_id = t.service_id "
+            "LEFT JOIN counters AS c ON c.counter_id = t.counter_id "
+            "WHERE t.token_id = %s",
+            (token_id,),
+        )
+        token = cursor.fetchone()
+    if token is None:
+        return fail("Token record not found.", 404, "not_found")
+    return jsonify(valid=True, token=token)
 
 
 @queue_bp.post("/next")
@@ -124,6 +222,34 @@ def call_next_token():
     )
 
 
+@queue_bp.post("/tokens/<int:token_id>/recall")
+@auth_required(admin=True)
+def recall_token(token_id):
+    with transaction() as connection:
+        with dict_cursor(connection) as cursor:
+            cursor.execute(
+                "SELECT status, counter_id FROM tokens WHERE token_id = %s FOR UPDATE",
+                (token_id,),
+            )
+            token = cursor.fetchone()
+            if token is None:
+                return fail("Token not found.", 404, "not_found")
+            if token["status"] != "serving":
+                return fail("Only a serving token can be recalled.", 409, "conflict")
+
+            cursor.execute(
+                "UPDATE tokens SET called_at = CURRENT_TIMESTAMP WHERE token_id = %s",
+                (token_id,),
+            )
+            cursor.execute(
+                "INSERT INTO queue_history "
+                "(token_id, event_type, status, counter_id, changed_by_user_id, note) "
+                "VALUES (%s, 'called', 'serving', %s, %s, 'Token recalled by counter operator.')",
+                (token_id, token["counter_id"], g.current_user["user_id"]),
+            )
+    return jsonify(token_id=token_id, status="serving", recalled=True)
+
+
 @queue_bp.patch("/tokens/<int:token_id>/status")
 @auth_required(admin=True)
 def update_token_status(token_id):
@@ -147,7 +273,7 @@ def update_token_status(token_id):
                 return fail("Token not found.", 404, "not_found")
 
             transitions = {
-                "waiting": {"cancelled"},
+                "waiting": {"cancelled", "skipped"},
                 "serving": {"completed", "skipped", "cancelled"},
                 "skipped": {"waiting"},
             }

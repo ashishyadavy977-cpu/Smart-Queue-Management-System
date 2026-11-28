@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Service information · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><span class="eyebrow">SERVICE DIRECTORY</span><h1 class="page-title mt-2">Service information</h1><p class="page-subtitle mb-0">Browse available services and choose where to join the queue.</p></div>
+    {% if session.get("user_id") %}<a class="btn btn-brand" href="{{ url_for('pages.book_token_page') }}">Book a token</a>{% endif %}
+</section>
+<section id="service-information-list" class="row g-3 g-lg-4" aria-live="polite">
+    <div class="col-12"><div class="content-card loading-state">Loading services…</div></div>
+</section>
+{% endblock %}
