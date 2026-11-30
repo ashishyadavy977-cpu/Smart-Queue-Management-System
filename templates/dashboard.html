@@ -10,6 +10,13 @@
     <a class="btn btn-brand" href="{{ url_for('pages.services_page') }}">Explore services <span aria-hidden="true">→</span></a>
 </section>
 
+<section class="row g-3 mb-4" aria-label="Personal activity analytics">
+    <div class="col-6 col-lg-3"><article class="metric-card"><span class="metric-label">My tokens</span><strong class="metric-value" id="personal-total-tokens">—</strong></article></div>
+    <div class="col-6 col-lg-3"><article class="metric-card"><span class="metric-label">My appointments</span><strong class="metric-value" id="personal-total-appointments">—</strong></article></div>
+    <div class="col-6 col-lg-3"><article class="metric-card"><span class="metric-label">Completed visits</span><strong class="metric-value" id="personal-completed-tokens">—</strong></article></div>
+    <div class="col-6 col-lg-3"><article class="metric-card"><span class="metric-label">Cancelled appointments</span><strong class="metric-value" id="personal-cancelled-appointments">—</strong></article></div>
+</section>
+
 <section class="row g-3 mb-4" aria-label="Today's queue summary">
     <div class="col-6 col-lg-3">
         <article class="metric-card">
@@ -37,6 +44,56 @@
             <span class="metric-icon metric-icon-amber">＋</span>
             <span class="metric-label">Ready when you are</span>
             <a class="metric-link" href="{{ url_for('pages.book_token_page') }}">Book a token <span aria-hidden="true">→</span></a>
+        </article>
+    </div>
+</section>
+
+<section class="row g-3 mb-4" id="dashboard-prediction-section" aria-label="Waiting-time prediction">
+    <div class="col-12">
+        <article class="metric-card d-flex align-items-center justify-content-between gap-3">
+            <div>
+                <span class="metric-label d-block">AI waiting estimate</span>
+                <strong class="metric-value" id="dashboard-prediction-time">Select an active token</strong>
+                <small class="text-secondary d-block mt-1" id="dashboard-prediction-details">No active prediction is available.</small>
+            </div>
+            <a class="metric-link d-none" id="dashboard-prediction-link" href="/live-queue">View details <span aria-hidden="true">→</span></a>
+        </article>
+    </div>
+</section>
+
+<section class="row g-3 mb-4" aria-label="Notification preferences">
+    <div class="col-12">
+        <article class="content-card">
+            <div class="card-heading">
+                <div>
+                    <span class="eyebrow">COMMUNICATION</span>
+                    <h2 class="card-title mt-1">Notification preferences</h2>
+                </div>
+                <span class="text-secondary small" id="notification-preference-status">Loading…</span>
+            </div>
+            <form id="notification-preferences-form" class="d-flex flex-wrap gap-4">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="email-notifications" name="email_enabled">
+                    <label class="form-check-label" for="email-notifications">Email notifications</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="sms-notifications" name="sms_enabled">
+                    <label class="form-check-label" for="sms-notifications">SMS notifications</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="token-status-notifications" name="token_status_enabled">
+                    <label class="form-check-label" for="token-status-notifications">Token status updates</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="appointment-reminders" name="appointment_reminder_enabled">
+                    <label class="form-check-label" for="appointment-reminders">Appointment reminders</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="queue-updates" name="queue_updates_enabled">
+                    <label class="form-check-label" for="queue-updates">Queue updates</label>
+                </div>
+                <button class="btn btn-brand btn-sm" type="submit">Save preferences</button>
+            </form>
         </article>
     </div>
 </section>

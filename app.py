@@ -14,6 +14,8 @@ from routes.admin import admin_bp
 from routes.auth import auth_bp
 from routes.counters import counters_bp
 from routes.dashboard import dashboard_bp
+from routes.appointments import appointments_bp
+from routes.notifications import notifications_bp
 from routes.queue import queue_bp
 from routes.pages import pages_bp
 from routes.reports import reports_bp
@@ -31,6 +33,13 @@ def create_app(test_config=None):
     _validate_config(app)
 
     csrf.init_app(app)
+    app.extensions["voice_settings"] = {
+        "enabled": True,
+        "language": "en-IN",
+        "rate": 1.0,
+        "volume": 1.0,
+        "include_customer_name": False,
+    }
     app.teardown_appcontext(close_db)
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
@@ -39,6 +48,8 @@ def create_app(test_config=None):
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(tokens_bp)
     app.register_blueprint(queue_bp)
+    app.register_blueprint(notifications_bp)
+    app.register_blueprint(appointments_bp)
     app.register_blueprint(pages_bp)
     app.register_blueprint(reports_bp)
 
@@ -133,6 +144,35 @@ def create_app(test_config=None):
                 cursor.close()
 
         click.echo("Administrator account created.")
+
+    @app.cli.command("migrate-database")
+    @click.option("--dry-run", is_flag=True, help="Show pending migrations without applying them.")
+    def migrate_database(dry_run):
+        """Apply pending additive MySQL migrations once."""
+        from database import (
+            get_pending_migrations,
+            run_pending_migrations,
+        )
+        try:
+            pending = get_pending_migrations()
+        except mysql.connector.Error as error:
+            raise click.ClickException(f"Could not connect to MySQL: {error}") from error
+        if dry_run:
+            if pending:
+                click.echo("Pending migrations:")
+                for version, name in pending:
+                    click.echo(f"  {version} - {name}")
+            else:
+                click.echo("No pending migrations.")
+            return
+        if not pending:
+            click.echo("No pending migrations to apply.")
+            return
+        try:
+            applied = run_pending_migrations()
+        except mysql.connector.Error as error:
+            raise click.ClickException(f"Migration failed: {error}") from error
+        click.echo(f"Migration tracking table is ready; {applied} migrations are recorded.")
 
     return app
 

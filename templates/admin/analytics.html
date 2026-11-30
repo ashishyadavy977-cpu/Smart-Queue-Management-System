@@ -6,6 +6,30 @@
     <label class="visually-hidden" for="analytics-period">Analytics period</label>
     <select class="form-select analytics-period" id="analytics-period"><option value="daily">Today</option><option value="monthly">This month</option></select>
 </section>
+<section class="content-card mb-4">
+    <form id="advanced-analytics-filter-form" class="row g-3 align-items-end">
+        <div class="col-6 col-md-2">
+            <label class="form-label" for="analytics-period-advanced">Period</label>
+            <select class="form-select" id="analytics-period-advanced">
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="this_month">This month</option>
+                <option value="previous_month">Previous month</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2"><label class="form-label" for="analytics-from">From</label><input class="form-control" type="date" id="analytics-from"></div>
+        <div class="col-6 col-md-2"><label class="form-label" for="analytics-to">To</label><input class="form-control" type="date" id="analytics-to"></div>
+        <div class="col-6 col-md-2"><label class="form-label" for="analytics-service">Service</label><select class="form-select" id="analytics-service"><option value="">All services</option></select></div>
+        <div class="col-12 col-md-4 d-flex flex-wrap gap-2">
+            <button class="btn btn-brand" type="submit">Apply filters</button>
+            <a class="btn btn-outline-brand" id="analytics-export-csv" href="/api/reports/export/csv">CSV</a>
+            <a class="btn btn-outline-brand" id="analytics-export-excel" href="/api/reports/export/excel">Excel</a>
+            <a class="btn btn-outline-secondary" id="analytics-export-pdf" href="/api/reports/export/pdf" target="_blank">PDF/Print</a>
+        </div>
+    </form>
+</section>
 <section class="row g-3 mb-4" aria-label="Queue totals">
     <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Total tokens</span><strong class="metric-value" id="analytics-total">—</strong></article></div>
     <div class="col-6 col-xl-3"><article class="metric-card analytics-metric"><span class="metric-label">Waiting</span><strong class="metric-value" id="analytics-waiting">—</strong></article></div>

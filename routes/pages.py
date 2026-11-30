@@ -98,6 +98,12 @@ def book_token_page():
     return render_template("book_token.html", page="book-token")
 
 
+@pages_bp.get("/appointments")
+@user_page
+def appointments_page():
+    return render_template("appointments.html", page="appointments")
+
+
 @pages_bp.get("/history")
 @user_page
 def history_page():

@@ -74,6 +74,16 @@
         return element("span", `status-badge status-${value}`, value);
     }
 
+    function formatDateTime(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "medium",
+        }).format(date);
+    }
+
     function serviceOption(select, service, prefix = "") {
         const option = element("option", "", `${prefix}${service.service_code} · ${service.name}`);
         option.value = service.service_id;
@@ -84,6 +94,109 @@
         const serviceSelect = document.getElementById("display-service-select");
         const serviceData = await api("/api/services");
         serviceData.services.forEach((service) => serviceOption(serviceSelect, service));
+
+        let voiceSettings = {
+            enabled: true,
+            language: "en-IN",
+            rate: 1,
+            volume: 1,
+            include_customer_name: false,
+        };
+        let muted = false;
+        let soundEnabled = false;
+        let announcementQueue = [];
+        let announcing = false;
+        const spokenEventKey = "queuewise-announced-events";
+        const savedSpokenEvents = (() => {
+            try {
+                return new Set(JSON.parse(sessionStorage.getItem(spokenEventKey) || "[]"));
+            } catch {
+                return new Set();
+            }
+        })();
+
+        const rememberSpokenEvent = (eventId) => {
+            savedSpokenEvents.add(String(eventId));
+            try {
+                sessionStorage.setItem(
+                    spokenEventKey,
+                    JSON.stringify(Array.from(savedSpokenEvents).slice(-100)),
+                );
+            } catch {
+                // Session storage is optional.
+            }
+        };
+
+        const statusElement = document.getElementById("voice-status");
+        const currentElement = document.getElementById("voice-current-announcement");
+        const enableButton = document.getElementById("enable-voice-button");
+        const muteButton = document.getElementById("mute-voice-button");
+        const speechSupported = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+
+        if (!speechSupported) {
+            statusElement.textContent = "Speech unavailable in this browser";
+            enableButton.classList.add("d-none");
+        } else {
+            enableButton.classList.remove("d-none");
+            statusElement.textContent = "User interaction required to enable sound";
+        }
+
+        const findVoice = (language) => {
+            const voices = window.speechSynthesis.getVoices();
+            return voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith(language.toLowerCase()))
+                || voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith(language.slice(0, 2).toLowerCase()))
+                || null;
+        };
+
+        const speakNext = () => {
+            if (!speechSupported || muted || !voiceSettings.enabled || announcing || !soundEnabled) {
+                return;
+            }
+            const item = announcementQueue.shift();
+            if (!item) return;
+            announcing = true;
+            const utterance = new SpeechSynthesisUtterance(item.text);
+            utterance.lang = voiceSettings.language;
+            utterance.rate = voiceSettings.rate;
+            utterance.volume = voiceSettings.volume;
+            const voice = findVoice(voiceSettings.language);
+            if (voice) utterance.voice = voice;
+            utterance.onend = () => {
+                announcing = false;
+                statusElement.textContent = "Speech ready";
+                speakNext();
+            };
+            utterance.onerror = () => {
+                announcing = false;
+                statusElement.textContent = "Speech announcement could not be played";
+                speakNext();
+            };
+            currentElement.textContent = item.text;
+            statusElement.textContent = "Speaking announcement";
+            window.speechSynthesis.speak(utterance);
+        };
+
+        enableButton.addEventListener("click", () => {
+            if (!speechSupported) return;
+            soundEnabled = true;
+            enableButton.classList.add("d-none");
+            statusElement.textContent = "Sound enabled";
+            window.speechSynthesis.cancel();
+            speakNext();
+        });
+
+        muteButton.addEventListener("click", () => {
+            muted = !muted;
+            muteButton.textContent = muted ? "Unmute" : "Mute";
+            statusElement.textContent = muted ? "Announcements muted" : "Announcements unmuted";
+            if (muted) {
+                window.speechSynthesis.cancel();
+                announcing = false;
+                announcementQueue = [];
+            } else {
+                speakNext();
+            }
+        });
 
         function renderEntries(container, entries, emptyMessage, renderEntry) {
             container.replaceChildren();
@@ -122,6 +235,55 @@
         async function refresh() {
             const query = serviceSelect.value ? `?service_id=${encodeURIComponent(serviceSelect.value)}` : "";
             const data = await api(`/api/queue/display${query}`);
+            try {
+                const voiceData = await api("/api/queue/voice/events?limit=10");
+                voiceSettings = {
+                    enabled: voiceData.enabled,
+                    language: voiceData.language,
+                    rate: voiceData.rate,
+                    volume: voiceData.volume,
+                    include_customer_name: voiceData.include_customer_name,
+                };
+
+                const historyBody = document.getElementById("voice-history-body");
+                historyBody.replaceChildren();
+                if (!voiceData.events.length) {
+                    const row = element("tr");
+                    const cell = element("td", "table-loading", "No recent announcements.");
+                    cell.colSpan = 4;
+                    row.append(cell);
+                    historyBody.append(row);
+                } else {
+                    voiceData.events.forEach((event) => {
+                        const row = element("tr");
+                        row.append(
+                            element("td", "fw-semibold", `#${event.token_number}`),
+                            element("td", "", event.counter_name || `Counter ${event.counter_id}`),
+                            element("td", "", formatDateTime(event.changed_at)),
+                            element("td", "", event.status),
+                        );
+                        historyBody.append(row);
+                    });
+                }
+
+                const newestEvent = voiceData.events[0];
+                if (
+                    voiceSettings.enabled
+                    && newestEvent
+                    && !savedSpokenEvents.has(String(newestEvent.event_id))
+                ) {
+                    const counterLabel = newestEvent.counter_name
+                        || (newestEvent.counter_code ? `Counter ${newestEvent.counter_code}` : `Counter ${newestEvent.counter_id}`);
+                    const text = voiceSettings.language === "hi-IN"
+                        ? `टोकन संख्या ${newestEvent.token_number}, कृपया ${counterLabel} पर जाएँ।`
+                        : `Token number ${newestEvent.token_number}, please proceed to ${counterLabel}.`;
+                    announcementQueue.push({ eventId: newestEvent.event_id, text });
+                    rememberSpokenEvent(newestEvent.event_id);
+                    speakNext();
+                }
+            } catch (error) {
+                statusElement.textContent = "Voice event status could not be refreshed";
+            }
             renderEntries(
                 document.getElementById("display-serving"),
                 data.currently_serving,
@@ -500,6 +662,103 @@
             });
             void summary;
         }
+
+        const advancedForm = document.getElementById("advanced-analytics-filter-form");
+        const advancedPeriod = document.getElementById("analytics-period-advanced");
+        const fromInput = document.getElementById("analytics-from");
+        const toInput = document.getElementById("analytics-to");
+        const serviceSelect = document.getElementById("analytics-service");
+
+        const serviceData = await api("/api/services");
+        serviceData.services.forEach((service) => {
+            const option = element("option", "", `${service.service_code} · ${service.name}`);
+            option.value = service.service_id;
+            serviceSelect.append(option);
+        });
+
+        function exportParams() {
+            const params = new URLSearchParams();
+            const from = fromInput.value;
+            const to = toInput.value;
+            if (from && to) {
+                params.set("from_date", from);
+                params.set("to_date", to);
+            } else {
+                params.set("period", advancedPeriod.value);
+            }
+            if (serviceSelect.value) params.set("service_id", serviceSelect.value);
+            return params;
+        }
+
+        function updateExportLinks() {
+            const params = exportParams();
+            ["csv", "excel", "pdf"].forEach((format) => {
+                document.getElementById(`analytics-export-${format}`).href =
+                    `/api/reports/export/${format}?${params}`;
+            });
+        }
+
+        advancedForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            updateExportLinks();
+            try {
+                const params = exportParams();
+                const data = await api(`/api/reports/advanced?${params}`);
+                document.getElementById("analytics-total").textContent =
+                    data.dashboard.total_tokens;
+                document.getElementById("analytics-waiting").textContent =
+                    data.dashboard.waiting_customers;
+                document.getElementById("analytics-completed").textContent =
+                    data.dashboard.customers_served;
+                document.getElementById("analytics-cancelled").textContent =
+                    data.dashboard.cancelled_tokens;
+                document.getElementById("analytics-date-range").textContent =
+                    `${data.from_date} to ${data.to_date}`;
+
+                const makeChart = (key, canvasId, config) => {
+                    if (!window.Chart) return;
+                    charts[key]?.destroy();
+                    charts[key] = new window.Chart(document.getElementById(canvasId), config);
+                };
+                makeChart("advancedDaily", "analytics-service-chart", {
+                    type: "bar",
+                    data: {
+                        labels: data.daily.map((row) => row.date),
+                        datasets: [
+                            { label: "Generated", data: data.daily.map((row) => row.total), backgroundColor: "#2b67ca" },
+                            { label: "Completed", data: data.daily.map((row) => row.completed), backgroundColor: "#53ae84" },
+                            { label: "Cancelled", data: data.daily.map((row) => row.cancelled), backgroundColor: "#d56b78" },
+                        ],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                });
+                makeChart("advancedPeak", "analytics-status-chart", {
+                    type: "bar",
+                    data: {
+                        labels: data.peak_hours.map((row) => `${row.hour}:00`),
+                        datasets: [{ label: "Tokens", data: data.peak_hours.map((row) => row.total), backgroundColor: "#e9b64d" }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                });
+
+                const serviceRows = document.getElementById("analytics-service-body");
+                serviceRows.replaceChildren();
+                data.services.forEach((service) => {
+                    const row = element("tr");
+                    row.append(
+                        element("td", "fw-semibold", service.name),
+                        element("td", "", service.total),
+                        element("td", "", "—"),
+                        element("td", "", service.completed),
+                        element("td", "", service.average_wait_minutes === null ? "—" : `${service.average_wait_minutes} min`),
+                        element("td", "", service.average_service_minutes === null ? "—" : `${service.average_service_minutes} min`),
+                    );
+                    serviceRows.append(row);
+                });
+            } catch (error) {
+                showPageError(error);
+            }
+        });
 
         reportPeriod.addEventListener("change", () => refresh().catch(showPageError));
         await refresh();

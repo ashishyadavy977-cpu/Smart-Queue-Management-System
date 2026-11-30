@@ -28,8 +28,11 @@
                 <a class="admin-nav-link" href="#users" data-section="users"><span>◎</span> Users</a>
                 <a class="admin-nav-link" href="#services" data-section="services"><span>▤</span> Services</a>
                 <a class="admin-nav-link" href="#counters" data-section="counters"><span>▦</span> Counters</a>
+                <a class="admin-nav-link" href="#voice" data-section="voice"><span>◉</span> Voice</a>
                 <a class="admin-nav-link" href="#queue" data-section="queue"><span>⇥</span> Queue control</a>
                 <a class="admin-nav-link" href="#tokens" data-section="tokens"><span>▣</span> All tokens</a>
+                <a class="admin-nav-link" href="#appointments" data-section="appointments"><span>◷</span> Appointments</a>
+                <a class="admin-nav-link" href="#notifications" data-section="notifications"><span>✉</span> Notifications</a>
                 <a class="admin-nav-link" href="#reports" data-section="reports"><span>▥</span> Reports</a>
             </nav>
             <div class="admin-sidebar-bottom">
@@ -107,6 +110,21 @@
                             </article>
                         </div>
                     </div>
+                    <div class="row g-3 mt-1">
+                        <div class="col-12">
+                            <article class="admin-card">
+                                <div class="admin-card-heading">
+                                    <div><span class="eyebrow">WAITING-TIME AI</span><h2 class="admin-card-title">Prediction overview</h2></div>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table admin-table align-middle mb-0">
+                                        <thead><tr><th>Service</th><th>Waiting</th><th>Active counters</th><th>Predicted average</th><th>Actual average</th></tr></thead>
+                                        <tbody id="prediction-overview-body"><tr><td colspan="5" class="table-loading">Loading predictions…</td></tr></tbody>
+                                    </table>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
                 </section>
 
                 <section id="users" class="admin-section">
@@ -150,8 +168,59 @@
                     </article>
                 </section>
 
+                <section id="voice" class="admin-section">
+                    <div class="section-intro">
+                        <div><span class="eyebrow">SOUND CONTROLS</span><h2 class="admin-section-title">Voice announcements</h2><p class="page-subtitle">Configure browser speech on the live queue display.</p></div>
+                    </div>
+                    <article class="admin-card">
+                        <form id="voice-settings-form" class="row g-3">
+                            <div class="col-12 col-md-3">
+                                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="voice-enabled" checked><label class="form-check-label" for="voice-enabled">Enable voice announcements</label></div>
+                            </div>
+                            <div class="col-12 col-md-3">
+                                <label class="form-label" for="voice-language">Language</label>
+                                <select class="form-select" id="voice-language"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option></select>
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <label class="form-label" for="voice-rate">Speed</label>
+                                <input class="form-range" type="range" id="voice-rate" min="0.5" max="2" step="0.1" value="1">
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <label class="form-label" for="voice-volume">Volume</label>
+                                <input class="form-range" type="range" id="voice-volume" min="0" max="1" step="0.1" value="1">
+                            </div>
+                            <div class="col-12 col-md-2 d-flex align-items-end">
+                                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="voice-customer-name"><label class="form-check-label" for="voice-customer-name">Include name</label></div>
+                            </div>
+                            <div class="col-12 d-flex gap-2">
+                                <button class="btn btn-brand" type="submit">Save settings</button>
+                                <button class="btn btn-outline-brand" type="button" id="test-voice-button">Test voice</button>
+                            </div>
+                        </form>
+                    </article>
+                </section>
+
                 <section id="queue" class="admin-section">
                     <div class="section-intro"><div><span class="eyebrow">LIVE OPERATIONS</span><h2 class="admin-section-title">Queue control</h2><p class="page-subtitle">Call the next priority-ranked token or update a token in service.</p></div><span class="admin-live"><span class="live-dot"></span> Refreshes every 10 sec</span></div>
+                    <article class="admin-card mb-3">
+                        <div class="admin-card-heading">
+                            <div><span class="eyebrow">ADVANCED CONTROL</span><h3 class="admin-card-title">Queue operations</h3></div>
+                            <span class="admin-status" id="advanced-queue-status">Running</span>
+                        </div>
+                        <div class="row g-3 p-3" id="advanced-queue-stats"></div>
+                        <div class="d-flex flex-wrap gap-2 px-3 pb-3">
+                            <button type="button" class="btn btn-success btn-sm" id="queue-start-button">Start</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="queue-pause-button">Pause</button>
+                            <button type="button" class="btn btn-outline-brand btn-sm" id="queue-resume-button">Resume</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm" id="queue-stop-button">Stop</button>
+                        </div>
+                        <div class="table-responsive px-3 pb-3">
+                            <table class="table admin-table align-middle mb-0">
+                                <thead><tr><th>Token</th><th>Service</th><th>Counter</th><th>Type</th><th>Time</th></tr></thead>
+                                <tbody id="recent-calls-body"><tr><td colspan="5" class="table-loading">Loading recent calls…</td></tr></tbody>
+                            </table>
+                        </div>
+                    </article>
                     <article class="admin-card queue-call-card">
                         <div class="admin-card-heading"><div><span class="eyebrow">TOKEN CHECK-IN</span><h3 class="admin-card-title">Verify token QR</h3></div></div>
                         <div class="row g-3 align-items-start">
@@ -202,6 +271,52 @@
                             <tbody id="all-tokens-body"><tr><td colspan="7" class="table-loading">Loading tokens…</td></tr></tbody>
                         </table></div>
                         <div class="table-footer"><span id="tokens-page-info">—</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="tokens-prev" type="button">Previous</button><button class="btn btn-outline-secondary" id="tokens-next" type="button">Next</button></div></div>
+                    </article>
+                </section>
+
+                <section id="appointments" class="admin-section">
+                    <div class="section-intro">
+                        <div><span class="eyebrow">ADVANCE BOOKINGS</span><h2 class="admin-section-title">Appointments</h2><p class="page-subtitle">Manage appointments and service time slots.</p></div>
+                    </div>
+                    <article class="admin-card mb-3">
+                        <form id="appointments-filter-form" class="toolbar-row">
+                            <input class="form-control form-control-sm toolbar-search" type="search" id="appointment-search" placeholder="Search customer or reference">
+                            <input class="form-control form-control-sm toolbar-date" type="date" id="appointment-filter-date">
+                            <select class="form-select form-select-sm toolbar-select" id="appointment-filter-service"><option value="">All services</option></select>
+                            <select class="form-select form-select-sm toolbar-select" id="appointment-filter-status">
+                                <option value="">All statuses</option><option>booked</option><option>confirmed</option><option>checked_in</option><option>completed</option><option>cancelled</option><option>no_show</option>
+                            </select>
+                            <button class="btn btn-sm btn-outline-brand" type="submit">Filter</button>
+                        </form>
+                        <div class="row g-3 p-3" id="appointment-admin-stats"></div>
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Reference</th><th>Customer</th><th>Service</th><th>Date/time</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                            <tbody id="appointment-admin-body"><tr><td colspan="6" class="table-loading">Loading appointments…</td></tr></tbody>
+                        </table></div>
+                    </article>
+                    <article class="admin-card">
+                        <div class="admin-card-heading"><div><span class="eyebrow">SLOT CONFIGURATION</span><h3 class="admin-card-title">Create time slot</h3></div></div>
+                        <form id="appointment-slot-form" class="row g-3">
+                            <div class="col-12 col-md-3"><label class="form-label" for="slot-service">Service</label><select class="form-select" id="slot-service" required><option value="">Choose service</option></select></div>
+                            <div class="col-12 col-md-2"><label class="form-label" for="slot-date">Date</label><input class="form-control" type="date" id="slot-date" required></div>
+                            <div class="col-6 col-md-2"><label class="form-label" for="slot-start">Start</label><input class="form-control" type="time" id="slot-start" required></div>
+                            <div class="col-6 col-md-2"><label class="form-label" for="slot-end">End</label><input class="form-control" type="time" id="slot-end" required></div>
+                            <div class="col-6 col-md-1"><label class="form-label" for="slot-capacity">Capacity</label><input class="form-control" type="number" id="slot-capacity" min="1" value="1" required></div>
+                            <div class="col-6 col-md-2 d-flex align-items-end"><button class="btn btn-brand w-100" type="submit">Create slot</button></div>
+                        </form>
+                    </article>
+                </section>
+
+                <section id="notifications" class="admin-section">
+                    <div class="section-intro">
+                        <div><span class="eyebrow">DELIVERY OPERATIONS</span><h2 class="admin-section-title">Notifications</h2><p class="page-subtitle">Review email and SMS delivery activity.</p></div>
+                    </div>
+                    <div class="row g-3 mb-3" id="notification-summary"></div>
+                    <article class="admin-card">
+                        <div class="table-responsive"><table class="table admin-table align-middle mb-0">
+                            <thead><tr><th>Type</th><th>Channel</th><th>Status</th><th>Recipient</th><th>Retries</th><th>Created</th></tr></thead>
+                            <tbody id="notification-table-body"><tr><td colspan="6" class="table-loading">Loading notification activity…</td></tr></tbody>
+                        </table></div>
                     </article>
                 </section>
 

@@ -221,6 +221,189 @@
         return summary;
     }
 
+    async function loadAppointments() {
+        const params = new URLSearchParams();
+        const search = document.getElementById("appointment-search")?.value.trim();
+        const date = document.getElementById("appointment-filter-date")?.value;
+        const serviceId = document.getElementById("appointment-filter-service")?.value;
+        const status = document.getElementById("appointment-filter-status")?.value;
+        if (search) params.set("search", search);
+        if (date) params.set("date", date);
+        if (serviceId) params.set("service_id", serviceId);
+        if (status) params.set("status", status);
+
+        const data = await api(`/api/appointments/admin?${params}`);
+        const body = document.getElementById("appointment-admin-body");
+        body.replaceChildren();
+        if (!data.appointments.length) {
+            emptyRow(body, 6, "No appointments found.");
+            return;
+        }
+        data.appointments.forEach((appointment) => {
+            const row = document.createElement("tr");
+            row.append(
+                tableCell(appointment.booking_reference),
+                tableCell(appointment.full_name),
+                tableCell(appointment.service_name),
+                tableCell(`${appointment.appointment_date} ${String(appointment.start_time).slice(0, 5)}- ${String(appointment.end_time).slice(0, 5)}`),
+            );
+            const statusCell = document.createElement("td");
+            statusCell.append(makeElement("span", "admin-status", appointment.status));
+            row.append(statusCell);
+            const actions = document.createElement("td");
+            actions.className = "text-end";
+            const group = makeElement("div", "action-group");
+            if (["booked", "confirmed", "checked_in"].includes(appointment.status)) {
+                const confirm = makeActionButton("Confirm", "btn-outline-brand", async () => {
+                    await updateAppointmentStatus(appointment.appointment_id, "confirmed");
+                });
+                const complete = makeActionButton("Complete", "btn-success", async () => {
+                    await updateAppointmentStatus(appointment.appointment_id, "completed");
+                });
+                const cancel = makeActionButton("Cancel", "btn-outline-danger", async () => {
+                    await updateAppointmentStatus(appointment.appointment_id, "cancelled");
+                });
+                group.append(confirm, complete, cancel);
+            }
+            actions.append(group);
+            row.append(actions);
+            body.append(row);
+        });
+    }
+
+    async function updateAppointmentStatus(appointmentId, status) {
+        await api(`/api/appointments/admin/${appointmentId}/status`, {
+            method: "PATCH",
+            body: { status },
+        });
+        await loadAppointments();
+    }
+
+    async function loadAdvancedQueue() {
+        const stats = await api("/api/queue/stats");
+        const statusElement = document.getElementById("advanced-queue-status");
+        statusElement.textContent =
+            stats.queue_status.charAt(0).toUpperCase() + stats.queue_status.slice(1);
+
+        const container = document.getElementById("advanced-queue-stats");
+        container.replaceChildren();
+        [
+            ["Waiting", stats.totals.waiting],
+            ["Serving", stats.totals.serving],
+            ["Completed", stats.totals.completed],
+            ["Cancelled", stats.totals.cancelled],
+            ["Skipped", stats.totals.skipped],
+        ].forEach(([label, value]) => {
+            const column = makeElement("div", "col-6 col-lg");
+            const card = makeElement("article", "admin-metric");
+            card.append(makeElement("span", "admin-metric-label", label));
+            card.append(makeElement("strong", "", String(value)));
+            column.append(card);
+            container.append(column);
+        });
+
+        const recent = await api("/api/queue/recent-calls");
+        const body = document.getElementById("recent-calls-body");
+        body.replaceChildren();
+        if (!recent.calls.length) {
+            emptyRow(body, 5, "No recent calls.");
+        } else {
+            recent.calls.forEach((call) => {
+                const row = document.createElement("tr");
+                row.append(
+                    tableCell(`#${call.token_number}`),
+                    tableCell(call.service_name),
+                    tableCell(call.counter_name || "—"),
+                    tableCell(call.appointment_id ? "Appointment" : "Walk-in"),
+                    tableCell(formatDate(call.changed_at, true)),
+                );
+                body.append(row);
+            });
+        }
+    }
+
+    async function changeQueueOperation(action) {
+        const result = await api(`/api/queue/operations/${action}`, {
+            method: "POST",
+            body: {},
+        });
+        showAlert(`Queue ${result.queue_status}.`, "success");
+        await Promise.all([loadAdvancedQueue(), loadQueue()]);
+    }
+
+    async function loadNotifications() {
+        const data = await api("/api/admin/notifications");
+        const summary = data.summary || {};
+        const summaryContainer = document.getElementById("notification-summary");
+        summaryContainer.replaceChildren();
+        [
+            ["Total", summary.total ?? 0],
+            ["Successful", summary.sent ?? 0],
+            ["Failed", summary.failed ?? 0],
+            ["Email", summary.email_count ?? 0],
+            ["SMS", summary.sms_count ?? 0],
+        ].forEach(([label, value]) => {
+            const column = makeElement("div", "col-6 col-lg");
+            const card = makeElement("article", "admin-metric");
+            card.append(makeElement("span", "admin-metric-label", label));
+            card.append(makeElement("strong", "", String(value)));
+            column.append(card);
+            summaryContainer.append(column);
+        });
+
+        const body = document.getElementById("notification-table-body");
+        body.replaceChildren();
+        if (!data.activity.length) {
+            emptyRow(body, 6, "No notification activity.");
+            return;
+        }
+        data.activity.forEach((item) => {
+            const row = document.createElement("tr");
+            row.append(
+                tableCell(item.notification_type),
+                tableCell(item.delivery_channel),
+                tableCell(item.status),
+                tableCell(item.recipient),
+                tableCell(item.retry_count),
+                tableCell(formatDate(item.created_at, true)),
+            );
+            body.append(row);
+        });
+    }
+
+    async function loadPredictionOverview() {
+        const data = await api("/api/admin/predictions");
+        const body = document.getElementById("prediction-overview-body");
+        body.replaceChildren();
+        if (!data.predictions.length) {
+            const row = document.createElement("tr");
+            const cell = makeElement("td", "table-loading", "No active services.");
+            cell.colSpan = 4;
+            row.append(cell);
+            body.append(row);
+            return;
+        }
+        data.predictions.forEach((prediction) => {
+            const row = document.createElement("tr");
+            row.append(
+                tableCell(prediction.service_name),
+                tableCell(prediction.waiting_count),
+                tableCell(prediction.active_counters),
+                tableCell(
+                    prediction.average_predicted_wait_minutes === null
+                        ? "Not available"
+                        : `${prediction.average_predicted_wait_minutes} min`,
+                ),
+                tableCell(
+                    prediction.average_actual_wait_minutes === null
+                        ? "Not available"
+                        : `${prediction.average_actual_wait_minutes} min`,
+                ),
+            );
+            body.append(row);
+        });
+    }
+
     function renderUserRow(user) {
         const row = document.createElement("tr");
         const person = document.createElement("td");
@@ -327,6 +510,8 @@
         fillServiceSelect(document.getElementById("counter-service"), true);
         fillServiceSelect(document.getElementById("queue-service"), true);
         fillServiceSelect(document.getElementById("token-service-filter"), false);
+        fillServiceSelect(document.getElementById("slot-service"), true);
+        fillServiceSelect(document.getElementById("appointment-filter-service"), true, false);
         updateQueueCounters();
         return services;
     }
@@ -915,6 +1100,71 @@
     }
 
     function setupForms() {
+        ["start", "pause", "resume", "stop"].forEach((action) => {
+            document.getElementById(`queue-${action}-button`).addEventListener("click", async () => {
+                try {
+                    await changeQueueOperation(action);
+                } catch (error) {
+                    handleError(error);
+                }
+            });
+        });
+        document.getElementById("voice-settings-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            try {
+                await api("/api/queue/voice/settings", {
+                    method: "PATCH",
+                    body: {
+                        enabled: document.getElementById("voice-enabled").checked,
+                        language: document.getElementById("voice-language").value,
+                        rate: Number(document.getElementById("voice-rate").value),
+                        volume: Number(document.getElementById("voice-volume").value),
+                        include_customer_name: document.getElementById("voice-customer-name").checked,
+                    },
+                });
+                showAlert("Voice announcement settings saved.", "success");
+            } catch (error) {
+                handleError(error);
+            }
+        });
+        document.getElementById("test-voice-button").addEventListener("click", () => {
+            if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+                showAlert("This browser does not support voice announcements.", "danger");
+                return;
+            }
+            const language = document.getElementById("voice-language").value;
+            const text = language === "hi-IN"
+                ? "टोकन संख्या ए वन जीरो टू, कृपया काउंटर संख्या दो पर जाएँ।"
+                : "Token number A102, please proceed to counter number 2.";
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = language;
+            utterance.rate = Number(document.getElementById("voice-rate").value);
+            utterance.volume = Number(document.getElementById("voice-volume").value);
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(utterance);
+        });
+        document.getElementById("appointments-filter-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            try { await loadAppointments(); } catch (error) { handleError(error); }
+        });
+        document.getElementById("appointment-slot-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            try {
+                await api("/api/appointments/admin/slots", {
+                    method: "POST",
+                    body: {
+                        service_id: Number(document.getElementById("slot-service").value),
+                        appointment_date: document.getElementById("slot-date").value,
+                        start_time: document.getElementById("slot-start").value,
+                        end_time: document.getElementById("slot-end").value,
+                        capacity: Number(document.getElementById("slot-capacity").value),
+                    },
+                });
+                showAlert("Appointment time slot created.", "success");
+            } catch (error) {
+                handleError(error);
+            }
+        });
         document.getElementById("users-filter-form").addEventListener("submit", async (event) => {
             event.preventDefault();
             usersOffset = 0;
@@ -970,14 +1220,41 @@
         }).format(new Date());
         try {
             await refreshCsrf();
+            try {
+                const voice = await api("/api/queue/voice/settings");
+                document.getElementById("voice-enabled").checked = voice.settings.enabled;
+                document.getElementById("voice-language").value = voice.settings.language;
+                document.getElementById("voice-rate").value = voice.settings.rate;
+                document.getElementById("voice-volume").value = voice.settings.volume;
+                document.getElementById("voice-customer-name").checked =
+                    voice.settings.include_customer_name;
+            } catch (error) {
+                handleError(error);
+            }
             await Promise.all([loadServices(), loadCounters()]);
-            await Promise.all([loadSummary(), loadUsers(), loadQueue(), loadTokens(), loadReport()]);
+            await Promise.all([
+                loadSummary(),
+                loadUsers(),
+                loadQueue(),
+                loadTokens(),
+                loadReport(),
+                loadPredictionOverview(),
+                loadNotifications(),
+                loadAppointments(),
+                loadAdvancedQueue(),
+            ]);
         } catch (error) {
             handleError(error);
         }
         queueRefreshTimer = window.setInterval(async () => {
             try {
-                await Promise.all([loadSummary(), loadQueue()]);
+                await Promise.all([
+                    loadSummary(),
+                    loadQueue(),
+                    loadPredictionOverview(),
+                    loadNotifications(),
+                    loadAdvancedQueue(),
+                ]);
             } catch (error) {
                 handleError(error);
             }

@@ -6,8 +6,100 @@ from flask_wtf.csrf import generate_csrf
 from database import dict_cursor
 from routes.auth import _login
 from routes.common import TOKEN_STATUSES, auth_required, fail, pagination, parse_positive_int
+from services.waiting_time_service import WaitingTimeService
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
+
+
+@admin_bp.get("/qr")
+@auth_required(admin=True)
+def qr_management():
+    limit, offset, error = pagination()
+    if error:
+        return error
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT "
+            "COALESCE((SELECT COUNT(*) FROM qr_digital_passes), 0) AS passes, "
+            "COALESCE((SELECT COUNT(*) FROM qr_verification_logs "
+            "WHERE verification_result = 'valid'), 0) AS successful, "
+            "COALESCE((SELECT COUNT(*) FROM qr_verification_logs "
+            "WHERE verification_result <> 'valid'), 0) AS failed, "
+            "COALESCE((SELECT COUNT(*) FROM qr_check_ins), 0) AS checked_in"
+        )
+        summary = cursor.fetchone()
+        cursor.execute(
+            "SELECT v.verification_id, v.token_id, v.verification_result, "
+            "v.verified_at, t.token_number, s.name AS service_name "
+            "FROM qr_verification_logs AS v "
+            "LEFT JOIN tokens AS t ON t.token_id = v.token_id "
+            "LEFT JOIN services AS s ON s.service_id = t.service_id "
+            "ORDER BY v.verified_at DESC, v.verification_id DESC "
+            "LIMIT %s OFFSET %s",
+            (limit, offset),
+        )
+        recent = cursor.fetchall()
+    return jsonify(summary=summary, recent=recent, limit=limit, offset=offset)
+
+
+@admin_bp.post("/notifications/process")
+@auth_required(admin=True)
+def process_notification():
+    from services.notification_worker import NotificationWorker
+
+    result = NotificationWorker().process_next()
+    status = 200 if result["status"] != "failed" else 502
+    return jsonify(result=result), status
+
+
+@admin_bp.get("/notifications")
+@auth_required(admin=True)
+def notification_management():
+    limit, offset, error = pagination()
+    if error:
+        return error
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT "
+            "COUNT(*) AS total, "
+            "COALESCE(SUM(status = 'sent'), 0) AS sent, "
+            "COALESCE(SUM(status = 'failed'), 0) AS failed, "
+            "COALESCE(SUM(delivery_channel = 'email'), 0) AS email_count, "
+            "COALESCE(SUM(delivery_channel = 'sms'), 0) AS sms_count "
+            "FROM notification_outbox"
+        )
+        summary = cursor.fetchone()
+        cursor.execute(
+            "SELECT o.outbox_id, o.notification_type, o.delivery_channel, "
+            "o.recipient, o.status, o.retry_count, o.provider_reference, "
+            "o.error_details, o.created_at, o.sent_at "
+            "FROM notification_outbox AS o "
+            "ORDER BY o.created_at DESC LIMIT %s OFFSET %s",
+            (limit, offset),
+        )
+        activity = cursor.fetchall()
+    return jsonify(summary=summary, activity=activity, limit=limit, offset=offset)
+
+
+@admin_bp.get("/predictions")
+@auth_required(admin=True)
+def prediction_overview():
+    with dict_cursor() as cursor:
+        cursor.execute(
+            "SELECT service_id, service_code, name FROM services "
+            "WHERE is_active = TRUE ORDER BY name"
+        )
+        services = cursor.fetchall()
+
+    predictions = [
+        WaitingTimeService().predict_service_overview(service["service_id"])
+        | {
+            "service_code": service["service_code"],
+            "service_name": service["name"],
+        }
+        for service in services
+    ]
+    return jsonify(predictions=predictions)
 
 
 @admin_bp.post("/login")

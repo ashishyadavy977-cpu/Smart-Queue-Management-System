@@ -892,6 +892,14 @@ body {
     content: "•";
 }
 
+#voice-announcement-panel {
+    border-left: 4px solid var(--brand);
+}
+
+#voice-current-announcement {
+    color: var(--ink);
+}
+
 .public-serving-card {
     display: flex;
     min-height: 168px;

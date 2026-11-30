@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Appointments · Queuewise{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div>
+        <span class="eyebrow">ADVANCE BOOKING</span>
+        <h1 class="page-title mt-2">Appointments</h1>
+        <p class="page-subtitle mb-0">Choose a service and reserve an available time.</p>
+    </div>
+</section>
+<section class="row g-4">
+    <div class="col-12 col-lg-7">
+        <article class="content-card">
+            <div class="card-heading">
+                <div><span class="eyebrow">NEW APPOINTMENT</span><h2 class="card-title mt-1">Book a time</h2></div>
+            </div>
+            <form id="appointment-booking-form" class="row g-3">
+                <div class="col-12">
+                    <label class="form-label" for="appointment-service">Service</label>
+                    <select class="form-select" id="appointment-service" required><option value="">Choose service</option></select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="appointment-date">Date</label>
+                    <input class="form-control" type="date" id="appointment-date" required>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="appointment-slot">Available time slot</label>
+                    <select class="form-select" id="appointment-slot" required disabled><option value="">Choose date and service</option></select>
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-brand w-100" type="submit">Confirm appointment</button>
+                </div>
+            </form>
+            <div id="appointment-confirmation" class="created-token mt-3 d-none" role="status"></div>
+        </article>
+    </div>
+    <div class="col-12 col-lg-5">
+        <article class="content-card h-100">
+            <div class="card-heading"><div><span class="eyebrow">YOUR SCHEDULE</span><h2 class="card-title mt-1">Upcoming appointments</h2></div></div>
+            <div id="appointment-upcoming" class="token-list"><div class="loading-state">Loading appointments…</div></div>
+        </article>
+    </div>
+</section>
+<section class="content-card mt-4">
+    <div class="card-heading"><div><span class="eyebrow">HISTORY</span><h2 class="card-title mt-1">Appointment history</h2></div></div>
+    <div id="appointment-history" class="token-list"><div class="loading-state">Loading history…</div></div>
+</section>
+{% endblock %}

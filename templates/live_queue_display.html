@@ -22,6 +22,26 @@
     <strong>Announcements</strong>
     <div id="queue-announcements" class="announcement-list"><span class="token-meta">Loading announcements…</span></div>
 </section>
+<section class="content-card mb-4" id="voice-announcement-panel">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <span class="eyebrow">VOICE ANNOUNCEMENT</span>
+            <strong id="voice-current-announcement" class="d-block mt-1">Waiting for the next call</strong>
+            <small id="voice-status" class="text-secondary d-block mt-1">Speech status: checking browser support</small>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-brand d-none" id="enable-voice-button">Enable sound</button>
+            <button type="button" class="btn btn-outline-secondary" id="mute-voice-button">Mute</button>
+        </div>
+    </div>
+</section>
+<section class="content-card mb-4">
+    <div class="card-heading"><div><span class="eyebrow">RECENT CALLS</span><h2 class="card-title mt-1">Announcement history</h2></div></div>
+    <div class="table-responsive"><table class="table history-table align-middle mb-0">
+        <thead><tr><th>Token</th><th>Counter</th><th>Announcement time</th><th>Status</th></tr></thead>
+        <tbody id="voice-history-body"><tr><td colspan="4" class="table-loading">Loading announcement history…</td></tr></tbody>
+    </table></div>
+</section>
 <section class="mb-4">
     <div class="section-intro"><div><span class="eyebrow">AT THE COUNTER</span><h2 class="section-title mt-1">Currently serving</h2></div></div>
     <div id="display-serving" class="row g-3" aria-live="polite"><div class="col-12"><div class="content-card loading-state">Loading live queue…</div></div></div>

@@ -233,8 +233,200 @@
         return row;
     }
 
+    async function initAppointments() {
+        const serviceSelect = document.getElementById("appointment-service");
+        const dateInput = document.getElementById("appointment-date");
+        const slotSelect = document.getElementById("appointment-slot");
+        const form = document.getElementById("appointment-booking-form");
+        const confirmation = document.getElementById("appointment-confirmation");
+        const today = new Date();
+        dateInput.min = [
+            today.getFullYear(),
+            String(today.getMonth() + 1).padStart(2, "0"),
+            String(today.getDate()).padStart(2, "0"),
+        ].join("-");
+
+        const serviceData = await api("/api/services");
+        serviceData.services.forEach((service) => {
+            const option = document.createElement("option");
+            option.value = service.service_id;
+            option.textContent = `${service.service_code} · ${service.name}`;
+            serviceSelect.append(option);
+        });
+
+        async function loadSlots() {
+            slotSelect.replaceChildren();
+            slotSelect.disabled = true;
+            if (!serviceSelect.value || !dateInput.value) return;
+            const data = await api(
+                `/api/appointments/slots?${new URLSearchParams({
+                    service_id: serviceSelect.value,
+                    date: dateInput.value,
+                })}`,
+            );
+            if (!data.slots.length) {
+                slotSelect.append(new Option("No available slots", ""));
+                return;
+            }
+            slotSelect.append(new Option("Choose a time slot", ""));
+            data.slots.forEach((slot) => {
+                slotSelect.append(
+                    new Option(
+                        `${String(slot.start_time).slice(0, 5)} - ${String(slot.end_time).slice(0, 5)} (${slot.capacity - slot.booked_count} available)`,
+                        slot.slot_id,
+                    ),
+                );
+            });
+            slotSelect.disabled = false;
+        }
+
+        async function loadAppointments() {
+            const all = await api("/api/appointments");
+            const upcoming = await api("/api/appointments?upcoming=true");
+            const upcomingContainer = document.getElementById("appointment-upcoming");
+            const historyContainer = document.getElementById("appointment-history");
+            upcomingContainer.replaceChildren();
+            historyContainer.replaceChildren();
+
+            if (!upcoming.appointments.length) {
+                upcomingContainer.append(emptyState("No upcoming appointments."));
+            } else {
+                upcoming.appointments.forEach((appointment) => {
+                    const row = document.createElement("article");
+                    row.className = "created-token mb-2";
+                    row.append(
+                        cellText("strong", `${appointment.service_name} · ${appointment.status}`),
+                        cellText("small", `${appointment.appointment_date} · ${String(appointment.start_time).slice(0, 5)} · ${appointment.booking_reference}`),
+                    );
+                    const actions = document.createElement("div");
+                    actions.className = "d-flex gap-2 mt-2";
+                    const cancel = document.createElement("button");
+                    cancel.type = "button";
+                    cancel.className = "btn btn-outline-danger btn-sm";
+                    cancel.textContent = "Cancel";
+                    cancel.addEventListener("click", async () => {
+                        try {
+                            await api(`/api/appointments/${appointment.appointment_id}/cancel`, {
+                                method: "PATCH",
+                                body: {},
+                            });
+                            showAlert("Appointment cancelled.", "success");
+                            await loadAppointments();
+                        } catch (error) {
+                            showRequestError(error);
+                        }
+                    });
+                    actions.append(cancel);
+                    row.append(actions);
+                    upcomingContainer.append(row);
+                });
+            }
+
+            if (!all.appointments.length) {
+                historyContainer.append(emptyState("No appointment history."));
+            } else {
+                all.appointments.forEach((appointment) => {
+                    const row = document.createElement("div");
+                    row.className = "created-token mb-2";
+                    row.append(
+                        cellText("strong", `${appointment.service_name} · ${appointment.status}`),
+                        cellText("small", `${appointment.appointment_date} · ${String(appointment.start_time).slice(0, 5)} · ${appointment.booking_reference}`),
+                    );
+                    historyContainer.append(row);
+                });
+            }
+        }
+
+        serviceSelect.addEventListener("change", loadSlots);
+        dateInput.addEventListener("change", loadSlots);
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (!form.reportValidity()) return;
+            try {
+                const result = await api("/api/appointments", {
+                    method: "POST",
+                    body: {
+                        service_id: Number(serviceSelect.value),
+                        slot_id: Number(slotSelect.value),
+                    },
+                });
+                confirmation.classList.remove("d-none");
+                confirmation.textContent =
+                    `Appointment confirmed. Reference: ${result.appointment.booking_reference}`;
+                showAlert("Appointment booked successfully.", "success");
+                await loadSlots();
+                await loadAppointments();
+            } catch (error) {
+                showRequestError(error);
+            }
+        });
+
+        await loadAppointments();
+    }
+
+    function cellText(tag, text) {
+        const elementNode = document.createElement(tag);
+        elementNode.textContent = text;
+        return elementNode;
+    }
+
     async function initDashboard() {
         try {
+            try {
+                const personal = await api("/api/reports/customer");
+                document.getElementById("personal-total-tokens").textContent =
+                    personal.tokens.total_tokens;
+                document.getElementById("personal-total-appointments").textContent =
+                    personal.appointments.total_appointments;
+                document.getElementById("personal-completed-tokens").textContent =
+                    personal.tokens.completed_tokens;
+                document.getElementById("personal-cancelled-appointments").textContent =
+                    personal.appointments.cancelled_appointments;
+            } catch (error) {
+                showRequestError(error);
+            }
+            const preferenceForm = document.getElementById("notification-preferences-form");
+            if (preferenceForm) {
+                try {
+                    const preferenceData = await api("/api/notifications/preferences");
+                    document.getElementById("email-notifications").checked =
+                        preferenceData.preferences.email_enabled;
+                    document.getElementById("sms-notifications").checked =
+                        preferenceData.preferences.sms_enabled;
+                    document.getElementById("token-status-notifications").checked =
+                        preferenceData.preferences.token_status_enabled;
+                    document.getElementById("appointment-reminders").checked =
+                        preferenceData.preferences.appointment_reminder_enabled;
+                    document.getElementById("queue-updates").checked =
+                        preferenceData.preferences.queue_updates_enabled;
+                    document.getElementById("notification-preference-status").textContent =
+                        "Preferences loaded";
+                    preferenceForm.addEventListener("submit", async (event) => {
+                        event.preventDefault();
+                        try {
+                            await api("/api/notifications/preferences", {
+                                method: "PATCH",
+                                body: {
+                                    email_enabled: document.getElementById("email-notifications").checked,
+                                    sms_enabled: document.getElementById("sms-notifications").checked,
+                                    token_status_enabled: document.getElementById("token-status-notifications").checked,
+                                    appointment_reminder_enabled: document.getElementById("appointment-reminders").checked,
+                                    queue_updates_enabled: document.getElementById("queue-updates").checked,
+                                },
+                            });
+                            document.getElementById("notification-preference-status").textContent =
+                                "Preferences saved";
+                            showAlert("Notification preferences saved.", "success");
+                        } catch (error) {
+                            showRequestError(error);
+                        }
+                    });
+                } catch (error) {
+                    document.getElementById("notification-preference-status").textContent =
+                        "Unavailable";
+                    showRequestError(error);
+                }
+            }
             const [summary, tokens, serviceData] = await Promise.all([
                 api("/api/dashboard"),
                 api("/api/tokens?limit=5"),
@@ -253,6 +445,36 @@
                 tokenList.append(emptyState("You haven’t booked a token yet."));
             } else {
                 tokens.tokens.slice(0, 5).forEach((token) => tokenList.append(makeTokenRow(token)));
+            }
+
+            const activeToken = tokens.tokens.find((token) =>
+                token.status === "waiting" || token.status === "serving"
+            );
+            const predictionTime = document.getElementById("dashboard-prediction-time");
+            const predictionDetails = document.getElementById("dashboard-prediction-details");
+            const predictionLink = document.getElementById("dashboard-prediction-link");
+            if (activeToken) {
+                try {
+                    const prediction = await api(`/api/queue/prediction/${encodeURIComponent(activeToken.token_id)}`);
+                    if (prediction.estimated_wait_minutes === null) {
+                        predictionTime.textContent = "Not available yet";
+                    } else if (prediction.estimated_wait_minutes === 0) {
+                        predictionTime.textContent = "Now";
+                    } else {
+                        predictionTime.textContent = `About ${prediction.estimated_wait_minutes} min`;
+                    }
+                    predictionDetails.textContent =
+                        `${prediction.customers_ahead} ahead · ${prediction.confidence_level} confidence`;
+                    predictionLink.href = `/live-queue?token_id=${encodeURIComponent(activeToken.token_id)}`;
+                    predictionLink.classList.remove("d-none");
+                } catch (error) {
+                    predictionTime.textContent = "Prediction unavailable";
+                    predictionDetails.textContent = error.message || "The queue estimate could not be loaded.";
+                }
+            } else {
+                predictionTime.textContent = "No active token";
+                predictionDetails.textContent = "Book a token to see your waiting estimate.";
+                predictionLink.classList.add("d-none");
             }
 
             const serviceList = document.getElementById("dashboard-services");
@@ -548,20 +770,53 @@
             const badgeWrap = document.createElement("div");
             badgeWrap.className = "mt-3";
             badgeWrap.append(statusBadge(token.status));
+            if (data.queue_status === "paused") {
+                const message = document.createElement("span");
+                message.className = "d-block mt-2 text-secondary small";
+                message.textContent = "Queue paused";
+                badgeWrap.append(message);
+            } else if (token.status === "waiting") {
+                const message = document.createElement("span");
+                message.className = "d-block mt-2 text-secondary small";
+                message.textContent = "Waiting for call";
+                badgeWrap.append(message);
+            } else if (token.status === "serving") {
+                const message = document.createElement("span");
+                message.className = "d-block mt-2 text-secondary small";
+                message.textContent = "Currently serving";
+                badgeWrap.append(message);
+            }
             const grid = document.createElement("div");
             grid.className = "live-detail-grid";
             const values = [
                 ["Date", formatDate(token.token_date)],
                 ["Counter", token.counter_name || "Not assigned"],
+                ["Booking type", data.live_tracking?.booking_type || (token.appointment_id ? "Appointment" : "Walk-in")],
+                ["Queue position", data.live_tracking?.queue_position ?? "—"],
+                ["Queue status", data.queue_status === "paused"
+                    ? "Queue paused"
+                    : data.queue_status === "stopped"
+                        ? "Queue stopped"
+                        : "Operating normally"],
+                ["Waiting total", data.live_tracking?.waiting_total ?? "—"],
+                ["Total served today", data.live_tracking?.total_served_today ?? "—"],
                 ["People ahead", data.people_ahead === null ? "—" : data.people_ahead],
                 [
                     "Estimated wait",
-                    data.estimated_wait_minutes === null
+                    data.prediction?.estimated_wait_minutes === null
                         ? "Not available yet"
-                        : data.estimated_wait_minutes === 0
+                        : data.prediction?.estimated_wait_minutes === 0
                             ? "Now"
-                            : `About ${data.estimated_wait_minutes} min`,
+                            : `About ${data.prediction?.estimated_wait_minutes ?? data.estimated_wait_minutes} min`,
                 ],
+                ["Expected call", data.prediction?.estimated_call_time
+                    ? new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" })
+                        .format(new Date(data.prediction.estimated_call_time))
+                    : "Not available"],
+                ["Prediction confidence", data.prediction?.confidence_level || "Unavailable"],
+                ["Last updated", data.prediction?.last_updated
+                    ? formatDate(data.prediction.last_updated, true)
+                    : "Not available"],
             ];
             values.forEach(([label, value]) => {
                 const item = document.createElement("div");
@@ -697,6 +952,7 @@
             if (page === "book-token") await initBooking();
             if (page === "history") await initHistory();
             if (page === "live-queue") await initLiveQueue();
+            if (page === "appointments") await initAppointments();
         } catch (error) {
             showRequestError(error);
         }
