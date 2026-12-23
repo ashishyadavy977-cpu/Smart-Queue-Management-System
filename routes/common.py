@@ -32,8 +32,8 @@ def is_valid_email(value):
 def validate_password(value):
     if not isinstance(value, str):
         return "Password must be a string."
-    if len(value) < 12:
-        return "Password must be at least 12 characters long."
+    if len(value) < 6:
+        return "Password must be at least 6 characters long."
     if len(value) > 1024:
         return "Password must not exceed 1024 characters."
     return None

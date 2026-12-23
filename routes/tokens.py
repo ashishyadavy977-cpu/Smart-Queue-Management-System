@@ -15,7 +15,6 @@ from routes.common import (
     parse_positive_int,
     read_json,
 )
-from routes.token_verification import make_token_verification_reference
 from services.waiting_time_service import WaitingTimeService
 from services.notification_dispatcher import NotificationDispatcher
 from services.queue_service import QueueService
@@ -128,7 +127,7 @@ def create_token():
             event_name="generated",
         )
     except mysql.connector.Error:
-        pass
+        current_app.logger.exception("Could not enqueue the token creation notification.")
 
     return jsonify(
         token={
@@ -265,6 +264,7 @@ def token_live_status(token_id):
             serving,
         )
     except mysql.connector.Error:
+        current_app.logger.exception("Could not load token wait-time history; using the available estimate.")
         prediction = {
             "estimated_wait_minutes": estimated_wait_minutes,
             "estimated_call_time": None,
@@ -490,5 +490,5 @@ def cancel_my_token(token_id):
             event_name="cancelled",
         )
     except mysql.connector.Error:
-        pass
+        current_app.logger.exception("Could not enqueue the token cancellation notification.")
     return jsonify(message="Token cancelled.", token_id=token_id, status="cancelled")

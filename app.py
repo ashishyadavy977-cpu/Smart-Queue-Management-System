@@ -1,3 +1,4 @@
+import getpass
 import logging
 import os
 import secrets
@@ -71,7 +72,34 @@ def create_app(test_config=None):
     @app.errorhandler(mysql.connector.Error)
     def handle_database_error(error):
         app.logger.exception("Database operation failed")
-        return jsonify(error="database_error", message="A database operation failed."), 500
+        messages = {
+            1045: (
+                "MySQL rejected the configured credentials. "
+                "Check MYSQL_USER and MYSQL_PASSWORD in your local environment."
+            ),
+            1049: (
+                "The configured MySQL database was not found. From the project "
+                "directory, run `flask --app app initialize-database`, then restart "
+                "the Flask server."
+            ),
+            1146: (
+                "A required database table was not found. "
+                "Import the project schema and apply the database migrations."
+            ),
+            2002: (
+                "Could not connect to MySQL. Check that the database server is running "
+                "and MYSQL_HOST and MYSQL_PORT are correct."
+            ),
+            2003: (
+                "Could not connect to MySQL. Check that the database server is running "
+                "and MYSQL_HOST and MYSQL_PORT are correct."
+            ),
+        }
+        message = messages.get(
+            getattr(error, "errno", None),
+            "A database operation failed. Check the MySQL server logs.",
+        )
+        return jsonify(error="database_error", message=message), 500
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error):
@@ -174,6 +202,36 @@ def create_app(test_config=None):
             raise click.ClickException(f"Migration failed: {error}") from error
         click.echo(f"Migration tracking table is ready; {applied} migrations are recorded.")
 
+    @app.cli.command("initialize-database")
+    def initialize_database_command():
+        """Create the configured database and apply the existing schema and migrations."""
+        from database import initialize_database
+
+        try:
+            applied = initialize_database(app.config)
+        except FileNotFoundError as error:
+            raise click.ClickException(str(error)) from error
+        except ValueError as error:
+            raise click.ClickException(str(error)) from error
+        except mysql.connector.Error as error:
+            app.logger.exception("Database initialization failed")
+            if error.errno == 1045:
+                message = "MySQL rejected MYSQL_USER or MYSQL_PASSWORD."
+            elif error.errno == 1044:
+                message = "The MySQL account needs permission to create the configured database."
+            elif error.errno == 1049:
+                message = (
+                    "The configured MySQL database is still unavailable after initialization; "
+                    "verify MYSQL_DATABASE and CREATE DATABASE privileges."
+                )
+            else:
+                message = f"Database initialization failed with MySQL error {error.errno}."
+            raise click.ClickException(message) from error
+        click.echo(
+            f"Database '{app.config['MYSQL_DATABASE']}' is initialized; "
+            f"{applied} migration versions are recorded."
+        )
+
     return app
 
 
@@ -207,12 +265,15 @@ def _set_local_development_defaults():
         "MYSQL_HOST": "127.0.0.1",
         "MYSQL_PORT": "3306",
         "MYSQL_USER": "root",
-        "MYSQL_PASSWORD": "",
         "MYSQL_DATABASE": "smart_queue_db",
     }
     missing_settings = [key for key in defaults if key not in os.environ]
     for key, value in defaults.items():
         os.environ.setdefault(key, value)
+    if not os.environ.get("MYSQL_PASSWORD"):
+        os.environ["MYSQL_PASSWORD"] = getpass.getpass(
+            f"MySQL password for {os.environ['MYSQL_USER']} (input is hidden; Enter if none): "
+        )
     os.environ.setdefault("SESSION_COOKIE_SECURE", "0")
     if missing_settings:
         print(
@@ -236,4 +297,17 @@ configure_logging(app)
 
 
 if __name__ == "__main__":
+    from database import initialize_database
+
+    try:
+        initialize_database(app.config)
+    except mysql.connector.Error as error:
+        app.logger.exception("Database initialization failed")
+        raise SystemExit(
+            f"Could not initialize MySQL (error {error.errno}); "
+            "check database credentials and CREATE privileges."
+        ) from error
+    except (FileNotFoundError, ValueError) as error:
+        app.logger.exception("Database initialization failed")
+        raise SystemExit(str(error)) from error
     app.run(debug=app.config["DEBUG"])

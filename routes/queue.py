@@ -1,8 +1,8 @@
+import mysql.connector
 from flask import Blueprint, g, jsonify, request, current_app
 
 from database import dict_cursor, transaction
 from routes.token_verification import (
-    resolve_token_verification_reference,
     resolve_token_verification_payload,
 )
 from routes.common import (
@@ -448,7 +448,8 @@ def verify_token_qr():
             result = "invalid"
         else:
             cursor.execute(
-                "SELECT t.token_id, t.token_number, t.token_date, t.created_at, "
+                "SELECT t.token_id, t.token_number, t.token_date, "
+                "(t.token_date < CURDATE()) AS is_expired, t.created_at, "
                 "t.status, t.priority_type, t.appointment_id, "
                 "u.full_name AS customer_name, s.name AS service_name, "
                 "c.name AS counter_name "
@@ -474,7 +475,7 @@ def verify_token_qr():
                 )
                 if cursor.fetchone() is not None:
                     result = "checked_in"
-                elif token["token_date"] < __import__("datetime").date.today():
+                elif token["is_expired"]:
                     result = "expired"
                 else:
                     result = "valid"
@@ -667,7 +668,7 @@ def call_next_token():
                 event_name="called",
             )
     except mysql.connector.Error:
-        pass
+        current_app.logger.exception("Could not enqueue the token call notification.")
     return jsonify(
         token={
             "token_id": token["token_id"],
@@ -778,7 +779,7 @@ def update_token_status(token_id):
                 event_name=new_status,
             )
     except mysql.connector.Error:
-        pass
+        current_app.logger.exception("Could not enqueue the token status notification.")
     return jsonify(token_id=token_id, status=new_status)
 
 

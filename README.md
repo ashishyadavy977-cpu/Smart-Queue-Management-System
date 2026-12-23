@@ -94,16 +94,7 @@ assets implement the user-facing panel; Bootstrap 5 is loaded from its CDN.
    python -m pip install -r requirements.txt
    ```
 
-6. Create the database and tables. From a terminal where the MySQL
-   client is available, run:
-
-   ```bash
-   mysql -u root -p < database/smart_queue.sql
-   ```
-
-   Enter your MySQL password when prompted. On Windows, run this from
-   Command Prompt or a terminal with `mysql.exe` on `PATH`.
-7. Set the secret key and database environment variables in the terminal where
+6. Set the secret key and database environment variables in the terminal where
    Flask will run. Generate a fresh secret key; do not commit it.
 
    **Windows PowerShell**
@@ -133,6 +124,18 @@ assets implement the user-facing panel; Bootstrap 5 is loaded from its CDN.
    `SESSION_COOKIE_SECURE=0` is for local HTTP development only. Use HTTPS
    and leave secure cookies enabled in production. Keep the environment
    variables in your shell/secret manager; never put real credentials in code.
+7. Initialize the configured MySQL database from the existing project schema
+   and apply pending migrations:
+
+   ```bash
+   flask --app app initialize-database
+   ```
+
+   This creates the configured database only if it does not exist, runs
+   `database/smart_queue.sql` without dropping existing tables or records, and
+   applies tracked migrations. It requires a MySQL account with permission to
+   create the database and tables.
+
 8. Create the initial administrator. This command securely prompts for a
    password and provisions the disabled sample admin if using its sample
    email:
@@ -163,12 +166,14 @@ as a production server.
 application requires a 32-character secret key and database settings when it
 is imported by a WSGI server or Flask CLI. For convenience, direct development
 execution with `python app.py` generates a temporary secret and fills missing
-MySQL settings with `127.0.0.1:3306`, user `root`, an empty password, and
-database `smart_queue_db`. It prints warnings when using these defaults. The
-temporary key invalidates sessions on restart; configure a persistent secret
-and the correct MySQL credentials for regular use. Direct HTTP development
-also defaults `SESSION_COOKIE_SECURE` to `0`; set it to `1` when serving over
-HTTPS. The database and schema must still be running and initialized.
+MySQL settings with `127.0.0.1:3306`, user `root`, and database
+`smart_queue_db`. If `MYSQL_PASSWORD` is unset or empty, it prompts for the
+password with hidden terminal input; press Enter only if the MySQL account has no
+password. The temporary key invalidates sessions on restart; configure a
+persistent secret and the correct MySQL credentials for regular use. Direct
+HTTP development also defaults `SESSION_COOKIE_SECURE` to `0`; set it to `1`
+when serving over HTTPS. The MySQL server must be running, and its account
+must have permission to create the configured database and tables.
 `MYSQL_PORT` defaults to 3306. Set `FLASK_DEBUG=1` only for local development.
 Session cookies are HTTP-only and SameSite=Lax.
 

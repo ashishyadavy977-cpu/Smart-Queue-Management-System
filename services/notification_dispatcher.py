@@ -1,5 +1,6 @@
 import re
 import mysql.connector
+from flask import current_app
 
 from database import dict_cursor
 from services.notification_service import NotificationService
@@ -60,6 +61,7 @@ class NotificationDispatcher:
                 )
                 user = cursor.fetchone()
         except mysql.connector.Error:
+            current_app.logger.exception("Could not load appointment notification preferences.")
             return
         if not user or not user["appointment_reminder_enabled"]:
             return
@@ -127,6 +129,7 @@ class NotificationDispatcher:
                 )
                 user = cursor.fetchone()
         except mysql.connector.Error:
+            current_app.logger.exception("Could not load token notification preferences.")
             return
         if not user:
             return

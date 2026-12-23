@@ -133,3 +133,75 @@ def run_pending_migrations(connection=None):
     finally:
         cursor.close()
     return len(applied_versions)
+
+
+def initialize_database(config):
+    """Create the configured database, apply the existing schema, and run migrations."""
+    database_name = config["MYSQL_DATABASE"]
+    if (
+        not isinstance(database_name, str)
+        or not database_name.strip()
+        or len(database_name) > 64
+        or "\x00" in database_name
+    ):
+        raise ValueError("MYSQL_DATABASE must be a valid MySQL database name.")
+
+    schema_path = Path(__file__).resolve().parent / "database" / "smart_queue.sql"
+    if not schema_path.is_file():
+        raise FileNotFoundError(f"Project schema file not found: {schema_path}")
+    schema_sql = schema_path.read_text(encoding="utf-8")
+
+    connection_options = {
+        "host": config["MYSQL_HOST"],
+        "port": config["MYSQL_PORT"],
+        "user": config["MYSQL_USER"],
+        "password": config["MYSQL_PASSWORD"],
+        "autocommit": True,
+    }
+    quoted_database_name = f"`{database_name.replace('`', '``')}`"
+
+    server_connection = mysql.connector.connect(**connection_options)
+    try:
+        cursor = server_connection.cursor()
+        try:
+            cursor.execute(
+                "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA "
+                "WHERE SCHEMA_NAME = %s",
+                (database_name,),
+            )
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    f"CREATE DATABASE IF NOT EXISTS {quoted_database_name} "
+                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+        finally:
+            cursor.close()
+    finally:
+        server_connection.close()
+
+    database_connection = mysql.connector.connect(
+        **connection_options,
+        database=database_name,
+    )
+    try:
+        cursor = database_connection.cursor()
+        try:
+            for statement in schema_sql.split(";"):
+                statement = statement.strip()
+                if not statement:
+                    continue
+                keywords = statement.split(None, 2)
+                if keywords[0].upper() == "USE":
+                    continue
+                if (
+                    len(keywords) > 1
+                    and keywords[0].upper() == "CREATE"
+                    and keywords[1].upper() == "DATABASE"
+                ):
+                    continue
+                cursor.execute(statement)
+        finally:
+            cursor.close()
+        return run_pending_migrations(database_connection)
+    finally:
+        database_connection.close()

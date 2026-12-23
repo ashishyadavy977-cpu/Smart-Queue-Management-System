@@ -1,6 +1,8 @@
-from datetime import date
+import re
+from datetime import date, time, timedelta
 
-from flask import Blueprint, g, jsonify, request
+import mysql.connector
+from flask import Blueprint, current_app, g, jsonify, request
 
 from database import dict_cursor, transaction
 from routes.common import auth_required, fail, pagination, parse_positive_int, read_json
@@ -13,6 +15,7 @@ from services.appointment_service import (
 from services.notification_dispatcher import NotificationDispatcher
 
 appointments_bp = Blueprint("appointments", __name__, url_prefix="/api/appointments")
+TIME_PATTERN = re.compile(r"^\d{2}:\d{2}(?::\d{2})?$")
 
 
 def parse_appointment_date(value):
@@ -80,8 +83,8 @@ def create_appointment():
             appointment_date=str(appointment["appointment_date"]),
             appointment_time=str(appointment["start_time"]),
         )
-    except Exception:
-        pass
+    except mysql.connector.Error:
+        current_app.logger.exception("Could not enqueue the appointment booking notification.")
     return jsonify(message="Appointment booked successfully.", appointment=appointment), 201
 
 
@@ -133,8 +136,8 @@ def cancel_appointment(appointment_id):
                 appointment_date=str(details["appointment_date"]),
                 appointment_time=str(details["start_time"]),
             )
-    except Exception:
-        pass
+    except mysql.connector.Error:
+        current_app.logger.exception("Could not enqueue the appointment cancellation notification.")
     return jsonify(message="Appointment cancelled.", **result)
 
 
@@ -172,8 +175,8 @@ def reschedule_appointment(appointment_id):
             appointment_date=str(appointment["appointment_date"]),
             appointment_time=str(appointment["start_time"]),
         )
-    except Exception:
-        pass
+    except mysql.connector.Error:
+        current_app.logger.exception("Could not enqueue the appointment rescheduling notification.")
     return jsonify(message="Appointment rescheduled successfully.", appointment=appointment)
 
 
@@ -431,17 +434,13 @@ def create_slot():
         return fail("appointment_date must be in YYYY-MM-DD format.")
     if appointment_date < date.today():
         return fail("Past appointment dates are not allowed.")
-    start_time = payload["start_time"]
-    end_time = payload["end_time"]
-    if not isinstance(start_time, str) or not isinstance(end_time, str):
-        return fail("start_time and end_time must be strings.")
-    from datetime import time
-    try:
-        start = time.fromisoformat(start_time)
-        end = time.fromisoformat(end_time)
-    except ValueError:
+    start_time_value = payload["start_time"]
+    end_time_value = payload["end_time"]
+    start_time = _parse_time(start_time_value)
+    end_time = _parse_time(end_time_value)
+    if start_time is None or end_time is None:
         return fail("start_time and end_time must use HH:MM or HH:MM:SS format.")
-    if end <= start:
+    if end_time <= start_time:
         return fail("end_time must be after start_time.")
     capacity = payload["capacity"]
     if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1:
@@ -469,11 +468,11 @@ def create_slot():
                 "INSERT INTO appointment_time_slots "
                 "(service_id, appointment_date, start_time, end_time, capacity) "
                 "VALUES (%s, %s, %s, %s, %s)",
-                (service_id, appointment_date, start_time, end_time, capacity),
+                (service_id, appointment_date, start_time_value, end_time_value, capacity),
             )
             slot_id = cursor.lastrowid
     return jsonify(slot_id=slot_id, service_id=service_id, appointment_date=appointment_date,
-                   start_time=start_time, end_time=end_time, capacity=capacity), 201
+                   start_time=start_time_value, end_time=end_time_value, capacity=capacity), 201
 
 
 @appointments_bp.patch("/admin/slots/<int:slot_id>")
@@ -484,34 +483,95 @@ def update_slot(slot_id):
         return error
     if not payload or set(payload) - {"capacity", "is_active", "start_time", "end_time"}:
         return fail("Unsupported slot field.")
-    fields = []
-    values = []
+    fields = {}
+    parsed_times = {}
     if "capacity" in payload:
         capacity = payload["capacity"]
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1:
             return fail("capacity must be a positive integer.")
-        fields.append("capacity")
-        values.append(capacity)
+        fields["capacity"] = capacity
     if "is_active" in payload:
         if not isinstance(payload["is_active"], bool):
             return fail("is_active must be a boolean.")
-        fields.append("is_active")
-        values.append(payload["is_active"])
+        fields["is_active"] = payload["is_active"]
     if "start_time" in payload:
-        fields.append("start_time")
-        values.append(payload["start_time"])
+        start_time = _parse_time(payload["start_time"])
+        if start_time is None:
+            return fail("start_time must use HH:MM or HH:MM:SS format.")
+        fields["start_time"] = payload["start_time"]
+        parsed_times["start_time"] = start_time
     if "end_time" in payload:
-        fields.append("end_time")
-        values.append(payload["end_time"])
+        end_time = _parse_time(payload["end_time"])
+        if end_time is None:
+            return fail("end_time must use HH:MM or HH:MM:SS format.")
+        fields["end_time"] = payload["end_time"]
+        parsed_times["end_time"] = end_time
 
     assignments = ", ".join(f"{field} = %s" for field in fields)
     with transaction() as connection:
         with dict_cursor(connection) as cursor:
             cursor.execute(
-                f"UPDATE appointment_time_slots SET {assignments} "
-                "WHERE slot_id = %s",
-                tuple(values) + (slot_id,),
+                "SELECT service_id, appointment_date, start_time, end_time "
+                "FROM appointment_time_slots WHERE slot_id = %s FOR UPDATE",
+                (slot_id,),
             )
-            if cursor.rowcount == 0:
+            slot = cursor.fetchone()
+            if slot is None:
                 return fail("Time slot not found.", 404, "not_found")
+
+            start_time = parsed_times.get("start_time", slot["start_time"])
+            end_time = parsed_times.get("end_time", slot["end_time"])
+            if _time_seconds(end_time) <= _time_seconds(start_time):
+                return fail("end_time must be after start_time.")
+            if "start_time" in fields or "end_time" in fields:
+                cursor.execute(
+                    "SELECT slot_id FROM appointment_time_slots "
+                    "WHERE service_id = %s AND appointment_date = %s "
+                    "AND slot_id <> %s AND start_time < %s AND end_time > %s "
+                    "FOR UPDATE",
+                    (
+                        slot["service_id"],
+                        slot["appointment_date"],
+                        slot_id,
+                        end_time,
+                        start_time,
+                    ),
+                )
+                if cursor.fetchone() is not None:
+                    return fail("This time range overlaps an existing slot.", 409, "conflict")
+            if "capacity" in fields:
+                cursor.execute(
+                    "SELECT COUNT(*) AS count FROM appointments "
+                    "WHERE slot_id = %s "
+                    "AND status IN ('booked', 'confirmed', 'checked_in')",
+                    (slot_id,),
+                )
+                if fields["capacity"] < cursor.fetchone()["count"]:
+                    return fail("capacity cannot be less than the number of active bookings.")
+            cursor.execute(
+                f"UPDATE appointment_time_slots SET {assignments} WHERE slot_id = %s",
+                tuple(fields.values()) + (slot_id,),
+            )
     return jsonify(slot_id=slot_id, message="Appointment time slot updated.")
+
+
+def _parse_time(value):
+    if not isinstance(value, str) or not TIME_PATTERN.fullmatch(value):
+        return None
+    try:
+        return time.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _time_seconds(value):
+    if isinstance(value, timedelta):
+        return value.total_seconds()
+    if isinstance(value, time):
+        return (
+            value.hour * 3600
+            + value.minute * 60
+            + value.second
+            + value.microsecond / 1_000_000
+        )
+    raise TypeError("Appointment slot times must be Python time or timedelta values.")

@@ -1239,3 +1239,257 @@ body {
         transition-duration: 0.01ms;
     }
 }
+
+/* Shared SaaS dashboard polish */
+:root {
+    --ink: #172b4d;
+    --muted: #64748b;
+    --brand: #2563c7;
+    --brand-dark: #1d4fa5;
+    --brand-soft: #edf4ff;
+    --line: #e4eaf2;
+    --canvas: #f5f7fb;
+    --shadow: 0 10px 28px rgba(27, 48, 82, 0.055);
+    --card-radius: 14px;
+}
+
+body {
+    background: var(--canvas);
+    color: var(--ink);
+}
+
+.app-main {
+    max-width: 1500px;
+    padding-top: clamp(1.6rem, 3vw, 2.5rem);
+}
+
+.user-sidebar {
+    border-right-color: #e8edf5;
+    box-shadow: 5px 0 24px rgba(27, 48, 82, 0.025);
+}
+
+.user-brand {
+    padding-bottom: 1.8rem;
+    letter-spacing: -0.025em;
+}
+
+.user-nav-link,
+.user-signout {
+    min-height: 44px;
+    border-radius: 10px;
+}
+
+.user-nav-link.active {
+    box-shadow: inset 3px 0 var(--brand);
+}
+
+.user-topbar {
+    min-height: 72px;
+    border-bottom-color: #e8edf5;
+}
+
+.user-shell + .app-footer {
+    margin-left: 252px;
+}
+
+.page-heading {
+    margin-bottom: 1.65rem;
+}
+
+.page-title {
+    font-size: clamp(1.8rem, 3vw, 2.35rem);
+    letter-spacing: -0.04em;
+    line-height: 1.16;
+}
+
+.section-title {
+    letter-spacing: -0.035em;
+}
+
+.content-card,
+.metric-card,
+.auth-card {
+    border-color: #e5eaf2;
+    border-radius: var(--card-radius);
+    box-shadow: var(--shadow);
+}
+
+.content-card {
+    padding: clamp(1.1rem, 2.2vw, 1.55rem);
+}
+
+.metric-card {
+    min-height: 150px;
+    padding: 1.25rem 1.35rem;
+    transition: box-shadow 160ms ease, transform 160ms ease;
+}
+
+.metric-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px rgba(27, 48, 82, 0.09);
+}
+
+.metric-value {
+    letter-spacing: -0.035em;
+}
+
+.card-heading {
+    margin-bottom: 1.15rem;
+}
+
+.card-title {
+    letter-spacing: -0.02em;
+}
+
+.btn {
+    min-height: 40px;
+    border-radius: 9px;
+    font-weight: 650;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.btn-brand {
+    border-color: var(--brand);
+    background: linear-gradient(135deg, #2d70d2, #245db7);
+    box-shadow: 0 4px 10px rgba(37, 99, 199, 0.17);
+}
+
+.btn-brand:hover,
+.btn-brand:focus-visible {
+    border-color: var(--brand-dark);
+    background: var(--brand-dark);
+    box-shadow: 0 6px 14px rgba(37, 99, 199, 0.22);
+    transform: translateY(-1px);
+}
+
+.btn-outline-brand {
+    border-color: #c9d8ee;
+}
+
+.form-control,
+.form-select {
+    min-height: 42px;
+    border-color: #dce4ef;
+    border-radius: 9px;
+    background-color: #fff;
+}
+
+.form-control-lg,
+.form-select-lg {
+    min-height: 50px;
+    border-radius: 10px;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: #80a9e3;
+    box-shadow: 0 0 0 0.22rem rgba(37, 99, 199, 0.13);
+}
+
+.auth-layout {
+    padding-block: 0.5rem;
+}
+
+.auth-card-clean {
+    position: relative;
+    overflow: hidden;
+    border-color: #e2e9f3;
+    background:
+        radial-gradient(ellipse at 100% 0, rgba(226, 238, 255, 0.7), transparent 16rem),
+        #fff;
+}
+
+.auth-card-clean::before {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 4px;
+    background: linear-gradient(90deg, #2563c7, #78a8eb);
+    content: "";
+}
+
+.auth-mark {
+    border-radius: 12px;
+    box-shadow: 0 6px 14px rgba(37, 99, 199, 0.2);
+}
+
+.history-table {
+    color: #34445d;
+}
+
+.history-table thead th {
+    background: #f8fafd;
+}
+
+.history-table tbody tr:hover {
+    background: #f8faff;
+}
+
+.status-badge {
+    gap: 0.38rem;
+    padding: 0.38rem 0.64rem;
+    font-size: 0.73rem;
+    letter-spacing: 0.01em;
+}
+
+.status-badge::before {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+}
+
+.status-waiting { color: #91620d; background: #fff5dc; }
+.status-serving { color: #285db5; background: #eaf2ff; }
+.status-completed { color: #19744e; background: #e8f7ef; }
+.status-skipped { color: #586b82; background: #eef2f6; }
+.status-cancelled { color: #a64451; background: #fff0f1; }
+.status-unknown { color: #5c6573; background: #eef0f3; }
+
+.table-responsive {
+    border-radius: 10px;
+}
+
+.app-footer {
+    border-top-color: #e5eaf2;
+    background: #fff;
+}
+
+@media (max-width: 991.98px) {
+    .user-shell + .app-footer {
+        margin-left: 0;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .app-main {
+        padding-top: 1.4rem;
+    }
+
+    .content-card {
+        padding: 1rem;
+    }
+
+    .metric-card {
+        min-height: 132px;
+        padding: 1rem;
+    }
+
+    .metric-value {
+        font-size: 1.45rem;
+    }
+
+    .auth-card-clean {
+        padding: 1.35rem !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .metric-card,
+    .btn {
+        transition-duration: 0.01ms;
+    }
+}

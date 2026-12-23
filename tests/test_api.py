@@ -2,9 +2,10 @@ import os
 import secrets
 import unittest
 from contextlib import nullcontext
+from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
-from mysql.connector import IntegrityError
+from mysql.connector import Error, IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 os.environ.update(
@@ -61,15 +62,138 @@ class ApiTests(unittest.TestCase):
 
     def test_direct_development_defaults_fill_missing_configuration(self):
         with patch.dict(os.environ, {}, clear=True):
-            with patch("builtins.print"):
+            with patch("builtins.print"), patch(
+                "app.getpass.getpass",
+                return_value="local-test-password",
+            ):
                 _set_local_development_defaults()
             self.assertGreaterEqual(len(os.environ["SECRET_KEY"]), 32)
             self.assertEqual(os.environ["MYSQL_HOST"], "127.0.0.1")
             self.assertEqual(os.environ["MYSQL_PORT"], "3306")
             self.assertEqual(os.environ["MYSQL_USER"], "root")
-            self.assertEqual(os.environ["MYSQL_PASSWORD"], "")
+            self.assertEqual(os.environ["MYSQL_PASSWORD"], "local-test-password")
             self.assertEqual(os.environ["MYSQL_DATABASE"], "smart_queue_db")
             self.assertEqual(os.environ["SESSION_COOKIE_SECURE"], "0")
+
+    def test_database_initializer_uses_configured_name_and_existing_schema(self):
+        from database import initialize_database
+
+        server_connection = MagicMock()
+        server_cursor = MagicMock()
+        server_cursor.fetchone.return_value = None
+        server_connection.cursor.return_value = server_cursor
+        database_connection = MagicMock()
+        schema_cursor = MagicMock()
+        database_connection.cursor.return_value = schema_cursor
+        config = {
+            "MYSQL_HOST": "127.0.0.1",
+            "MYSQL_PORT": 3306,
+            "MYSQL_USER": "test",
+            "MYSQL_PASSWORD": "local-test-password",
+            "MYSQL_DATABASE": "configured_queue_db",
+        }
+
+        with (
+            patch(
+                "database.mysql.connector.connect",
+                side_effect=[server_connection, database_connection],
+            ) as connect,
+            patch("database.run_pending_migrations", return_value=8) as migrate,
+        ):
+            migration_count = initialize_database(config)
+
+        self.assertNotIn("database", connect.call_args_list[0].kwargs)
+        self.assertEqual(
+            connect.call_args_list[1].kwargs["database"],
+            "configured_queue_db",
+        )
+        self.assertIn(
+            "CREATE DATABASE IF NOT EXISTS `configured_queue_db`",
+            server_cursor.execute.call_args_list[1].args[0],
+        )
+        schema_statements = [
+            call.args[0] for call in schema_cursor.execute.call_args_list
+        ]
+        self.assertTrue(
+            any("CREATE TABLE IF NOT EXISTS users" in statement for statement in schema_statements)
+        )
+        self.assertFalse(
+            any(statement.lstrip().upper().startswith("DROP ") for statement in schema_statements)
+        )
+        self.assertFalse(
+            any(statement.lstrip().upper().startswith("USE ") for statement in schema_statements)
+        )
+        migrate.assert_called_once_with(database_connection)
+        self.assertEqual(migration_count, 8)
+        server_connection.close.assert_called_once_with()
+        database_connection.close.assert_called_once_with()
+
+    def test_database_initializer_uses_configured_name_and_existing_schema(self):
+        from database import initialize_database
+
+        server_connection = MagicMock()
+        server_cursor = MagicMock()
+        server_cursor.fetchone.return_value = None
+        server_connection.cursor.return_value = server_cursor
+        database_connection = MagicMock()
+        schema_cursor = MagicMock()
+        database_connection.cursor.return_value = schema_cursor
+        config = {
+            "MYSQL_HOST": "127.0.0.1",
+            "MYSQL_PORT": 3306,
+            "MYSQL_USER": "test",
+            "MYSQL_PASSWORD": "local-test-password",
+            "MYSQL_DATABASE": "configured_queue_db",
+        }
+
+        with (
+            patch(
+                "database.mysql.connector.connect",
+                side_effect=[server_connection, database_connection],
+            ) as connect,
+            patch("database.run_pending_migrations", return_value=8) as migrate,
+        ):
+            migration_count = initialize_database(config)
+
+        self.assertNotIn("database", connect.call_args_list[0].kwargs)
+        self.assertEqual(
+            connect.call_args_list[1].kwargs["database"],
+            "configured_queue_db",
+        )
+        self.assertIn(
+            "CREATE DATABASE IF NOT EXISTS `configured_queue_db`",
+            server_cursor.execute.call_args_list[1].args[0],
+        )
+        schema_statements = [
+            call.args[0] for call in schema_cursor.execute.call_args_list
+        ]
+        self.assertTrue(
+            any("CREATE TABLE IF NOT EXISTS users" in statement for statement in schema_statements)
+        )
+        self.assertFalse(
+            any(statement.lstrip().upper().startswith("DROP ") for statement in schema_statements)
+        )
+        self.assertFalse(
+            any(statement.lstrip().upper().startswith("USE ") for statement in schema_statements)
+        )
+        migrate.assert_called_once_with(database_connection)
+        self.assertEqual(migration_count, 8)
+        server_connection.close.assert_called_once_with()
+        database_connection.close.assert_called_once_with()
+
+    def test_database_initializer_reports_unknown_database_clearly(self):
+        database_error = Error(errno=1049, msg="Unknown database")
+        with (
+            self.assertLogs("app", level="ERROR"),
+            patch("database.initialize_database", side_effect=database_error),
+        ):
+            result = self.app.test_cli_runner().invoke(
+                args=["initialize-database"],
+            )
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("configured MySQL database is still unavailable", result.output)
+        self.assertNotIn("Unknown database", result.output)
 
     def test_state_change_without_csrf_is_rejected(self):
         response = self.client.post(
@@ -95,7 +219,46 @@ class ApiTests(unittest.TestCase):
             headers={"X-CSRFToken": token},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("12 characters", response.get_json()["message"])
+        self.assertIn("6 characters", response.get_json()["message"])
+
+    def test_database_credential_failure_has_actionable_message(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        database_error = Error(errno=1045, msg="Access denied")
+        with self.assertLogs("app", level="ERROR"):
+            with patch("routes.auth.transaction", side_effect=database_error):
+                response = self.client.post(
+                    "/api/auth/register",
+                    json={
+                        "full_name": "Test User",
+                        "email": "test@example.test",
+                        "password": "abc123",
+                    },
+                    headers={"X-CSRFToken": csrf_token},
+                )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("MYSQL_USER and MYSQL_PASSWORD", response.get_json()["message"])
+
+    def test_unknown_database_error_points_to_initializer(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        database_error = Error(errno=1049, msg="Unknown database")
+        with self.assertLogs("app", level="ERROR"):
+            with patch("routes.auth.transaction", side_effect=database_error):
+                response = self.client.post(
+                    "/api/auth/register",
+                    json={
+                        "full_name": "Test User",
+                        "email": "test@example.test",
+                        "password": "abc123",
+                    },
+                    headers={"X-CSRFToken": csrf_token},
+                )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn(
+            "flask --app app initialize-database",
+            response.get_json()["message"],
+        )
 
     def test_dashboard_requires_authentication(self):
         response = self.client.get("/api/dashboard")
@@ -119,6 +282,106 @@ class ApiTests(unittest.TestCase):
             response = self.client.get("/api/admin/summary")
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.get_json()["error"], "forbidden")
+
+    def test_invalid_export_service_filter_is_rejected_before_database_access(self):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        with (
+            patch(
+                "routes.common.load_user",
+                return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+            ),
+            patch("routes.reports._analytics_range") as analytics_range,
+        ):
+            response = self.client.get("/api/reports/export/excel?service_id=invalid")
+
+        self.assertEqual(response.status_code, 400)
+        analytics_range.assert_not_called()
+
+    def test_appointment_slot_update_rejects_malformed_time(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        with patch(
+            "routes.common.load_user",
+            return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+        ):
+            response = self.client.patch(
+                "/api/appointments/admin/slots/7",
+                json={"start_time": "25:90"},
+                headers={"X-CSRFToken": csrf_token},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("HH:MM", response.get_json()["message"])
+
+    def test_appointment_slot_update_rejects_overlapping_time(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.fetchone.side_effect = [
+            {
+                "service_id": 4,
+                "appointment_date": date(2026, 12, 23),
+                "start_time": timedelta(hours=9),
+                "end_time": timedelta(hours=10),
+            },
+            {"slot_id": 8},
+        ]
+        connection = MagicMock()
+        with (
+            patch(
+                "routes.common.load_user",
+                return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+            ),
+            patch("routes.appointments.transaction", side_effect=lambda: nullcontext(connection)),
+            patch("routes.appointments.dict_cursor", return_value=cursor),
+        ):
+            response = self.client.patch(
+                "/api/appointments/admin/slots/7",
+                json={"start_time": "09:30"},
+                headers={"X-CSRFToken": csrf_token},
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("overlaps", response.get_json()["message"])
+        self.assertFalse(any("UPDATE appointment_time_slots" in call.args[0] for call in cursor.execute.call_args_list))
+
+    def test_appointment_slot_capacity_cannot_drop_below_active_bookings(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.fetchone.side_effect = [
+            {
+                "service_id": 4,
+                "appointment_date": date(2026, 12, 23),
+                "start_time": timedelta(hours=9),
+                "end_time": timedelta(hours=10),
+            },
+            {"count": 2},
+        ]
+        connection = MagicMock()
+        with (
+            patch(
+                "routes.common.load_user",
+                return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+            ),
+            patch("routes.appointments.transaction", side_effect=lambda: nullcontext(connection)),
+            patch("routes.appointments.dict_cursor", return_value=cursor),
+        ):
+            response = self.client.patch(
+                "/api/appointments/admin/slots/7",
+                json={"capacity": 1},
+                headers={"X-CSRFToken": csrf_token},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("active bookings", response.get_json()["message"])
+        self.assertFalse(any("UPDATE appointment_time_slots" in call.args[0] for call in cursor.execute.call_args_list))
 
     def test_admin_summary_includes_skipped_tokens(self):
         with self.client.session_transaction() as session:
@@ -204,6 +467,20 @@ class ApiTests(unittest.TestCase):
                 return_value={"user_id": 1, "is_active": 1, "admin_role": None},
             ),
             patch("routes.tokens.dict_cursor", return_value=cursor),
+            patch(
+                "routes.tokens.QueueService.get_queue_status",
+                return_value={"queue_position": 3, "customers_ahead": 2},
+            ),
+            patch(
+                "routes.tokens.WaitingTimeService.predict_for_token",
+                return_value={
+                    "estimated_wait_minutes": 10,
+                    "confidence_level": "medium",
+                    "customers_ahead": 2,
+                    "active_counters": 2,
+                    "prediction_method": "statistical_history",
+                },
+            ),
         ):
             response = self.client.get("/api/tokens/9/status")
 
@@ -238,7 +515,14 @@ class ApiTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["user_id"] = 1
             session["role"] = "user"
-        for path in ("/dashboard", "/services", "/book-token", "/history", "/live-queue"):
+        for path in (
+            "/dashboard",
+            "/services",
+            "/book-token",
+            "/appointments",
+            "/history",
+            "/live-queue",
+        ):
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 200)
@@ -251,7 +535,8 @@ class ApiTests(unittest.TestCase):
 
     def test_validation_helpers_reject_malformed_values(self):
         self.assertFalse(is_valid_email("not-an-email"))
-        self.assertIsNotNone(validate_password("too-short"))
+        self.assertIsNotNone(validate_password("short"))
+        self.assertIsNone(validate_password("abc123"))
         self.assertEqual(parse_positive_int(2, "id"), (2, None))
         self.assertIsNotNone(parse_positive_int(2.5, "id")[1])
         self.assertIsNotNone(parse_positive_int(True, "id")[1])
@@ -268,13 +553,34 @@ class ApiTests(unittest.TestCase):
             session["user_id"] = 1
         cursor = MagicMock()
         cursor.__enter__.return_value = cursor
-        cursor.fetchone.return_value = {"token_id": 42}
+        cursor.fetchone.side_effect = [
+            {
+                "token_id": 42,
+                "token_number": 16,
+                "token_date": "2026-12-23",
+                "created_at": "2026-11-28 09:00:00",
+                "status": "waiting",
+                "appointment_id": None,
+                "user_id": 1,
+                "service_name": "General Enquiry",
+            },
+            None,
+            {"full_name": "Test User"},
+        ]
+        connection = MagicMock()
         with (
             patch(
                 "routes.common.load_user",
                 return_value={"user_id": 1, "is_active": 1, "admin_role": None},
             ),
-            patch("routes.tokens.dict_cursor", return_value=cursor),
+            patch(
+                "services.digital_pass_service.transaction",
+                side_effect=lambda: nullcontext(connection),
+            ),
+            patch(
+                "services.digital_pass_service.dict_cursor",
+                return_value=cursor,
+            ),
         ):
             response = self.client.get("/api/tokens/42/qr")
 
@@ -287,18 +593,24 @@ class ApiTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["user_id"] = 2
         with self.app.app_context():
-            reference = make_token_verification_reference(42)
+            nonce = "test-qr-nonce"
+            reference = make_token_verification_reference(42, nonce)
 
         cursor = MagicMock()
         cursor.__enter__.return_value = cursor
-        cursor.fetchone.return_value = {
-            "token_number": 16,
-            "token_date": "2026-11-28",
-            "status": "waiting",
-            "priority_type": "normal",
-            "service_name": "General Enquiry",
-            "counter_name": None,
-        }
+        cursor.fetchone.side_effect = [
+            {"pass_id": 1, "nonce": nonce},
+            {
+                "token_number": 16,
+                "token_date": "2026-12-23",
+                "is_expired": False,
+                "status": "waiting",
+                "priority_type": "normal",
+                "service_name": "General Enquiry",
+                "counter_name": None,
+            },
+            None,
+        ]
         with (
             patch(
                 "routes.common.load_user",
@@ -317,6 +629,45 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(data["valid"])
         self.assertEqual(data["token"]["token_number"], 16)
         self.assertNotIn("user_email", data["token"])
+
+    def test_admin_qr_verification_uses_database_business_date_for_expiry(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        nonce = "expired-test-qr-nonce"
+        with self.app.app_context():
+            reference = make_token_verification_reference(42, nonce)
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.fetchone.side_effect = [
+            {"pass_id": 1, "nonce": nonce},
+            {
+                "token_number": 16,
+                "token_date": "2026-12-22",
+                "is_expired": True,
+                "status": "waiting",
+                "priority_type": "normal",
+                "service_name": "General Enquiry",
+                "counter_name": None,
+            },
+            None,
+        ]
+        with (
+            patch(
+                "routes.common.load_user",
+                return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+            ),
+            patch("routes.queue.dict_cursor", return_value=cursor),
+        ):
+            response = self.client.post(
+                "/api/queue/verify",
+                json={"verification_reference": reference},
+                headers={"X-CSRFToken": csrf_token},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.get_json()["valid"])
+        self.assertEqual(response.get_json()["result"], "expired")
 
     def test_public_queue_display_returns_only_operational_fields(self):
         cursor = MagicMock()
@@ -398,7 +749,9 @@ class ApiTests(unittest.TestCase):
         cursor.__enter__.return_value = cursor
         cursor.fetchone.side_effect = [
             {"status": "waiting", "counter_id": None},
+            {"token_number": 27, "user_id": 8, "name": "General Enquiry"},
             {"status": "skipped", "counter_id": None},
+            {"token_number": 27, "user_id": 8, "name": "General Enquiry"},
         ]
         connection = MagicMock()
         with (
@@ -408,6 +761,7 @@ class ApiTests(unittest.TestCase):
             ),
             patch("routes.queue.transaction", side_effect=lambda: nullcontext(connection)),
             patch("routes.queue.dict_cursor", return_value=cursor),
+            patch("routes.queue.NotificationDispatcher.enqueue_token_event"),
         ):
             skipped = self.client.patch(
                 "/api/queue/tokens/27/status",
@@ -440,7 +794,7 @@ class ApiTests(unittest.TestCase):
                 json={
                     "full_name": "Test User",
                     "email": "TEST@example.test",
-                    "password": "long-test-password",
+                    "password": "abc123",
                 },
                 headers={"X-CSRFToken": csrf_token},
             )
@@ -448,7 +802,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.get_json()["user"]["email"], "test@example.test")
         password_hash = cursor.execute.call_args.args[1][3]
-        self.assertTrue(check_password_hash(password_hash, "long-test-password"))
+        self.assertTrue(check_password_hash(password_hash, "abc123"))
         with self.client.session_transaction() as session:
             self.assertEqual(session["user_id"], 31)
             self.assertEqual(session["role"], "user")
@@ -501,6 +855,7 @@ class ApiTests(unittest.TestCase):
             {"service_id": 4},
             {"token_date": "2026-11-28"},
             {"next_number": 18},
+            {"name": "General Enquiry"},
         ]
         cursor.fetchall.return_value = []
         cursor.lastrowid = 55
@@ -512,6 +867,7 @@ class ApiTests(unittest.TestCase):
             ),
             patch("routes.tokens.transaction", side_effect=lambda: nullcontext(connection)),
             patch("routes.tokens.dict_cursor", return_value=cursor),
+            patch("routes.tokens.NotificationDispatcher.enqueue_token_event"),
         ):
             response = self.client.post(
                 "/api/tokens",
@@ -538,7 +894,7 @@ class ApiTests(unittest.TestCase):
         ]
         cursor.fetchall.return_value = []
 
-        def execute(query, values=None):
+        def execute(query, _values=None):
             if query.startswith("INSERT INTO tokens"):
                 raise IntegrityError(msg="Duplicate token number", errno=1062)
 
@@ -571,9 +927,11 @@ class ApiTests(unittest.TestCase):
             {"counter_id": 5},
             None,
             {"token_id": 41, "token_number": 14, "priority_type": "emergency"},
+            {"token_number": 14, "user_id": 8, "name": "General Enquiry"},
             {"counter_id": 6},
             None,
             {"token_id": 42, "token_number": 12, "priority_type": "senior"},
+            {"token_number": 12, "user_id": 9, "name": "General Enquiry"},
         ]
         connection = MagicMock()
         with (
@@ -583,6 +941,7 @@ class ApiTests(unittest.TestCase):
             ),
             patch("routes.queue.transaction", side_effect=lambda: nullcontext(connection)),
             patch("routes.queue.dict_cursor", return_value=cursor),
+            patch("routes.queue.NotificationDispatcher.enqueue_token_event"),
         ):
             first = self.client.post(
                 "/api/queue/next",
@@ -603,6 +962,51 @@ class ApiTests(unittest.TestCase):
         selection_queries = [call.args[0] for call in cursor.execute.call_args_list if "ORDER BY CASE" in call.args[0]]
         self.assertTrue(selection_queries)
         self.assertTrue(all("FOR UPDATE" in query for query in selection_queries))
+
+    def test_next_token_succeeds_if_notification_database_lookup_fails(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.fetchone.side_effect = [
+            {"counter_id": 5},
+            None,
+            {
+                "token_id": 41,
+                "token_number": 14,
+                "priority_type": "emergency",
+                "user_id": 8,
+            },
+        ]
+
+        unavailable_cursor = MagicMock()
+        unavailable_cursor.__enter__.side_effect = Error(
+            "Notification database unavailable."
+        )
+
+        connection = MagicMock()
+        with (
+            patch(
+                "routes.common.load_user",
+                return_value={"user_id": 2, "is_active": 1, "admin_role": "admin"},
+            ),
+            patch("routes.queue.transaction", side_effect=lambda: nullcontext(connection)),
+            patch(
+                "routes.queue.dict_cursor",
+                side_effect=[nullcontext(cursor), unavailable_cursor],
+            ),
+        ):
+            with self.assertLogs("app", level="ERROR") as captured_logs:
+                response = self.client.post(
+                    "/api/queue/next",
+                    json={"service_id": 4, "counter_id": 5},
+                    headers={"X-CSRFToken": csrf_token},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["token"]["status"], "serving")
+        self.assertIn("Could not enqueue the token call notification.", captured_logs.output[0])
 
     def test_next_token_rejects_counter_with_existing_serving_token(self):
         csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]

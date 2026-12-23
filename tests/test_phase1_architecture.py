@@ -26,11 +26,13 @@ class MigrationArchitectureTests(unittest.TestCase):
             ("003",),
             ("004",),
             ("005",),
+            ("006",),
+            ("007",),
         ]
 
         count = run_pending_migrations(connection)
 
-        self.assertEqual(count, 6)
+        self.assertEqual(count, 8)
         connection.start_transaction.assert_not_called()
 
     def test_migration_files_are_sequential_and_documented(self):
@@ -128,7 +130,7 @@ class MigrationArchitectureTests(unittest.TestCase):
         service = WaitingTimeService()
         rows = []
         now = datetime(2026, 11, 30, 12, 0)
-        for index in range(5):
+        for _ in range(5):
             rows.append({
                 "created_at": now - timedelta(minutes=15),
                 "called_at": now - timedelta(minutes=10),

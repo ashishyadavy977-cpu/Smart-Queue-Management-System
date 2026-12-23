@@ -1,11 +1,11 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request, Response
 import csv
 from io import StringIO
 
 from database import dict_cursor
-from routes.common import auth_required, fail
+from routes.common import auth_required, fail, parse_positive_int
 from services.analytics_service import AnalyticsService
 
 reports_bp = Blueprint("reports", __name__, url_prefix="/api/reports")
@@ -83,18 +83,13 @@ def _analytics_range():
 @reports_bp.get("/advanced")
 @auth_required(admin=True)
 def advanced_analytics():
+    service_id, service_error = _optional_service_id()
+    if service_error:
+        return fail(service_error)
     analytics, date_range, error = _analytics_range()
     if error:
         return error
     start, end = date_range
-    service_id = None
-    if request.args.get("service_id"):
-        try:
-            service_id = int(request.args.get("service_id"))
-            if service_id < 1:
-                raise ValueError
-        except (TypeError, ValueError):
-            return fail("service_id must be a positive integer.")
     status = request.args.get("status")
     if status:
         token_statuses = {"waiting", "serving", "completed", "skipped", "cancelled"}
@@ -134,16 +129,13 @@ def customer_analytics():
 @reports_bp.get("/export/csv")
 @auth_required(admin=True)
 def export_csv():
+    service_id, service_error = _optional_service_id()
+    if service_error:
+        return fail(service_error)
     analytics, date_range, error = _analytics_range()
     if error:
         return error
     start, end = date_range
-    service_id = None
-    if request.args.get("service_id"):
-        try:
-            service_id = int(request.args.get("service_id"))
-        except (TypeError, ValueError):
-            return fail("service_id must be a positive integer.")
 
     dashboard = analytics.dashboard(start, end, service_id)
     buffer = StringIO()
@@ -162,17 +154,14 @@ def export_csv():
 @reports_bp.get("/export/excel")
 @auth_required(admin=True)
 def export_excel():
+    service_id, service_error = _optional_service_id()
+    if service_error:
+        return fail(service_error)
     analytics, date_range, error = _analytics_range()
     if error:
         return error
     start, end = date_range
-    dashboard = analytics.dashboard(
-        start,
-        end,
-        int(request.args["service_id"])
-        if request.args.get("service_id")
-        else None,
-    )
+    dashboard = analytics.dashboard(start, end, service_id)
     buffer = StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["Queuewise Analytics", start.isoformat(), end.isoformat()])
@@ -192,28 +181,26 @@ def export_excel():
 @reports_bp.get("/export/pdf")
 @auth_required(admin=True)
 def export_pdf():
+    service_id, service_error = _optional_service_id()
+    if service_error:
+        return fail(service_error)
     analytics, date_range, error = _analytics_range()
     if error:
         return error
     start, end = date_range
-    dashboard = analytics.dashboard(
-        start,
-        end,
-        int(request.args["service_id"])
-        if request.args.get("service_id")
-        else None,
-    )
+    dashboard = analytics.dashboard(start, end, service_id)
     rows = "".join(
         f"<tr><td>{key}</td><td>{value if value is not None else ''}</td></tr>"
         for key, value in dashboard.items()
     )
+    generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     html = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<title>Queuewise Analytics</title>"
         "<style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}"
         "td,th{border:1px solid #ccc;padding:8px}</style></head><body>"
         "<h1>Queuewise Analytics Report</h1>"
-        f"<p>Generated: {datetime.utcnow().isoformat()}Z</p>"
+        f"<p>Generated: {generated_at}</p>"
         f"<p>Range: {start.isoformat()} to {end.isoformat()}</p>"
         f"<table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>{rows}</tbody></table>"
         "<script>window.print()</script></body></html>"
@@ -235,3 +222,10 @@ def _parse_date(value, field_name):
     if parsed.isoformat() != value:
         return None, f"{field_name} must be a date in YYYY-MM-DD format."
     return parsed, None
+
+
+def _optional_service_id():
+    value = request.args.get("service_id")
+    if not value:
+        return None, None
+    return parse_positive_int(value, "service_id")
