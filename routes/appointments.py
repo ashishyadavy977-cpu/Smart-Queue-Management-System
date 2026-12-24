@@ -1,7 +1,7 @@
 import re
+import sqlite3
 from datetime import date, time, timedelta
 
-import mysql.connector
 from flask import Blueprint, current_app, g, jsonify, request
 
 from database import dict_cursor, transaction
@@ -83,7 +83,7 @@ def create_appointment():
             appointment_date=str(appointment["appointment_date"]),
             appointment_time=str(appointment["start_time"]),
         )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the appointment booking notification.")
     return jsonify(message="Appointment booked successfully.", appointment=appointment), 201
 
@@ -136,7 +136,7 @@ def cancel_appointment(appointment_id):
                 appointment_date=str(details["appointment_date"]),
                 appointment_time=str(details["start_time"]),
             )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the appointment cancellation notification.")
     return jsonify(message="Appointment cancelled.", **result)
 
@@ -175,7 +175,7 @@ def reschedule_appointment(appointment_id):
             appointment_date=str(appointment["appointment_date"]),
             appointment_time=str(appointment["start_time"]),
         )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the appointment rescheduling notification.")
     return jsonify(message="Appointment rescheduled successfully.", appointment=appointment)
 

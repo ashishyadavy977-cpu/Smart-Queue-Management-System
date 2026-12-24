@@ -2,7 +2,7 @@
 
 A TYBSc Computer Science Semester 6 mini-project for a web-based queue
 management system. The application has a responsive Bootstrap 5 user panel
-backed by a Flask JSON API, MySQL, session authentication, and modular
+backed by a Flask JSON API, SQLite, session authentication, and modular
 Blueprints.
 
 ## Included functionality
@@ -57,13 +57,13 @@ smart-queue-management-system/
 ```
 
 Each file in `routes/` owns a Flask Blueprint. `database.py` provides a
-per-request MySQL connection and transaction helpers. Templates and static
+per-request SQLite connection and transaction helpers. Templates and static
 assets implement the user-facing panel; Bootstrap 5 is loaded from its CDN.
 
 ## Requirements
 
 - Python 3.10 or later
-- MySQL Server 8.0.16 or later
+- SQLite 3.31 or later (included with supported Python versions)
 - Visual Studio Code with the Python extension
 
 ## Run in VS Code
@@ -94,18 +94,14 @@ assets implement the user-facing panel; Bootstrap 5 is loaded from its CDN.
    python -m pip install -r requirements.txt
    ```
 
-6. Set the secret key and database environment variables in the terminal where
-   Flask will run. Generate a fresh secret key; do not commit it.
+6. Configure the secret key and SQLite database file. Generate a fresh secret
+   key; do not commit it.
 
    **Windows PowerShell**
 
    ```powershell
    $env:SECRET_KEY = (py -c "import secrets; print(secrets.token_hex(32))")
-   $env:MYSQL_HOST = "127.0.0.1"
-   $env:MYSQL_PORT = "3306"
-   $env:MYSQL_USER = "root"
-   $env:MYSQL_PASSWORD = "your_mysql_password"
-   $env:MYSQL_DATABASE = "smart_queue_db"
+   $env:DATABASE_PATH = "instance/smart_queue.sqlite3"
    $env:SESSION_COOKIE_SECURE = "0"
    ```
 
@@ -113,29 +109,18 @@ assets implement the user-facing panel; Bootstrap 5 is loaded from its CDN.
 
    ```bash
    export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-   export MYSQL_HOST="127.0.0.1"
-   export MYSQL_PORT="3306"
-   export MYSQL_USER="root"
-   export MYSQL_PASSWORD="your_mysql_password"
-   export MYSQL_DATABASE="smart_queue_db"
+   export DATABASE_PATH="instance/smart_queue.sqlite3"
    export SESSION_COOKIE_SECURE="0"
    ```
 
    `SESSION_COOKIE_SECURE=0` is for local HTTP development only. Use HTTPS
    and leave secure cookies enabled in production. Keep the environment
    variables in your shell/secret manager; never put real credentials in code.
-7. Initialize the configured MySQL database from the existing project schema
-   and apply pending migrations:
+7. Initialize the schema and apply its migrations:
 
    ```bash
-   flask --app app initialize-database
+   flask --app app init-database
    ```
-
-   This creates the configured database only if it does not exist, runs
-   `database/smart_queue.sql` without dropping existing tables or records, and
-   applies tracked migrations. It requires a MySQL account with permission to
-   create the database and tables.
-
 8. Create the initial administrator. This command securely prompts for a
    password and provisions the disabled sample admin if using its sample
    email:
@@ -161,20 +146,13 @@ as a production server.
 
 ## Configuration
 
-`config.py` reads `SECRET_KEY`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`,
-`MYSQL_PASSWORD`, and `MYSQL_DATABASE` from the process environment. The
-application requires a 32-character secret key and database settings when it
-is imported by a WSGI server or Flask CLI. For convenience, direct development
-execution with `python app.py` generates a temporary secret and fills missing
-MySQL settings with `127.0.0.1:3306`, user `root`, and database
-`smart_queue_db`. If `MYSQL_PASSWORD` is unset or empty, it prompts for the
-password with hidden terminal input; press Enter only if the MySQL account has no
-password. The temporary key invalidates sessions on restart; configure a
-persistent secret and the correct MySQL credentials for regular use. Direct
-HTTP development also defaults `SESSION_COOKIE_SECURE` to `0`; set it to `1`
-when serving over HTTPS. The MySQL server must be running, and its account
-must have permission to create the configured database and tables.
-`MYSQL_PORT` defaults to 3306. Set `FLASK_DEBUG=1` only for local development.
+`config.py` reads `SECRET_KEY` and `DATABASE_PATH` from the process environment.
+`DATABASE_PATH` defaults to `instance/smart_queue.sqlite3`. Direct development
+execution with `python app.py` generates a temporary secret if one is missing;
+the temporary key invalidates sessions on restart, so configure a persistent
+secret for regular use. Direct HTTP development also defaults
+`SESSION_COOKIE_SECURE` to `0`; set it to `1` when serving over HTTPS.
+Set `FLASK_DEBUG=1` only for local development.
 Session cookies are HTTP-only and SameSite=Lax.
 
 `database.py` reuses one connection per Flask request, closes it during
@@ -220,9 +198,8 @@ signature and confirms the token record exists before returning its status.
 
 Users can only access their own tokens/history and create normal-priority
 tokens. Administrators assign senior/emergency priority and operate counters.
-Queue transitions are validated; token numbers are allocated while locking
-their service row, with database unique constraints as a final concurrency
-guard.
+Queue transitions are validated; token numbers are allocated inside a serialized
+SQLite write transaction, with unique constraints as a final concurrency guard.
 
 All admin dashboard pages and management APIs verify the active account's
 administrator role. The admin login page is available at `/admin/login`;
@@ -233,10 +210,34 @@ tests from the project root with `python -m unittest discover -s tests`.
 
 ## Starter database schema
 
-`database/smart_queue.sql` creates `smart_queue_db`, the queue tables, sample
-services, and a disabled sample administrator record. The administrator has no
-password hash and cannot log in until `flask --app app create-admin`
+`database/smart_queue.sql` creates the queue tables, sample services, and a
+disabled sample administrator record in the SQLite database file. The
+administrator has no password hash and cannot log in until `flask --app app create-admin`
 provisions a secure hash and activates the account.
+
+### Moving data from MySQL
+
+The one-time `migrate-mysql-data` command copies the supported application
+tables into a **new** SQLite database file. It requires `MYSQL_HOST`,
+`MYSQL_USER`, and `MYSQL_DATABASE` for the legacy source; `MYSQL_PORT` defaults
+to `3306` and `MYSQL_PASSWORD` defaults to an empty string. `DATABASE_PATH`
+selects the destination. The command refuses to overwrite an existing
+destination and publishes the new file only after the copy and integrity
+checks succeed. For this path, use a fresh `DATABASE_PATH` and run this command
+instead of `init-database`; do not initialize the destination first.
+
+```bash
+export MYSQL_HOST="127.0.0.1"
+export MYSQL_PORT="3306"
+export MYSQL_USER="root"
+export MYSQL_PASSWORD="your_mysql_password"
+export MYSQL_DATABASE="smart_queue_db"
+export DATABASE_PATH="instance/smart_queue.sqlite3"
+flask --app app migrate-mysql-data
+```
+
+Back up the source database first. Keep its credentials private and unset the
+legacy `MYSQL_*` variables after migration; the application itself uses SQLite.
 
 ### Tables and relationships
 

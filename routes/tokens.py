@@ -1,7 +1,7 @@
 import math
 from io import BytesIO
 
-import mysql.connector
+import sqlite3
 import qrcode
 from flask import Blueprint, g, jsonify, make_response, request, current_app
 
@@ -101,7 +101,7 @@ def create_token():
                     "VALUES (%s, 'created', 'waiting', %s)",
                     (token_id, user_id),
                 )
-    except mysql.connector.IntegrityError as exception:
+    except sqlite3.IntegrityError as exception:
         if is_duplicate_key(exception):
             return fail(
                 "An active token already exists for this user and service, or the number was claimed. "
@@ -126,7 +126,7 @@ def create_token():
             status="waiting",
             event_name="generated",
         )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the token creation notification.")
 
     return jsonify(
@@ -263,7 +263,7 @@ def token_live_status(token_id):
             active_counters if token["status"] == "waiting" else 0,
             serving,
         )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not load token wait-time history; using the available estimate.")
         prediction = {
             "estimated_wait_minutes": estimated_wait_minutes,
@@ -489,6 +489,6 @@ def cancel_my_token(token_id):
             status="cancelled",
             event_name="cancelled",
         )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the token cancellation notification.")
     return jsonify(message="Token cancelled.", token_id=token_id, status="cancelled")

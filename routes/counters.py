@@ -1,4 +1,4 @@
-import mysql.connector
+import sqlite3
 from flask import Blueprint, jsonify
 
 from database import dict_cursor, transaction
@@ -61,7 +61,7 @@ def create_counter():
                     (fields["service_id"], fields["counter_code"], fields["name"]),
                 )
                 counter_id = cursor.lastrowid
-    except mysql.connector.IntegrityError as exception:
+    except sqlite3.IntegrityError as exception:
         if is_duplicate_key(exception):
             return fail("A counter with that code or name already exists for the service.", 409, "conflict")
         raise
@@ -96,7 +96,7 @@ def update_counter(counter_id):
                     )
                     if cursor.fetchone() is None:
                         return fail("Counter not found.", 404, "not_found")
-    except mysql.connector.IntegrityError as exception:
+    except sqlite3.IntegrityError as exception:
         if is_duplicate_key(exception):
             return fail("A counter with that code or name already exists for the service.", 409, "conflict")
         raise

@@ -1,23 +1,178 @@
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+import re
+import sqlite3
 
-import mysql.connector
 from flask import current_app, g
 
 
-def get_db_connection():
-    """Return one reusable MySQL connection for the current Flask context."""
-    if "db_connection" not in g:
-        g.db_connection = mysql.connector.connect(
-            host=current_app.config["MYSQL_HOST"],
-            port=current_app.config["MYSQL_PORT"],
-            user=current_app.config["MYSQL_USER"],
-            password=current_app.config["MYSQL_PASSWORD"],
-            database=current_app.config["MYSQL_DATABASE"],
-            autocommit=True,
+_MYSQL_INTERVAL = re.compile(
+    r"CURRENT_TIMESTAMP\s*([+-])\s*INTERVAL\s+(%s|\d+)\s+(DAY|HOUR|MINUTE)",
+    re.IGNORECASE,
+)
+_MYSQL_TIMESTAMPDIFF = re.compile(
+    r"\bTIMESTAMPDIFF\s*\(\s*(SECOND|MINUTE|HOUR|DAY)\s*,\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _sqlite_sql(statement):
+    def replace_interval(match):
+        operator, amount, unit = match.groups()
+        sign = "+" if operator == "+" else "-"
+        if amount == "%s":
+            modifier = f"printf('{sign}%d {unit.lower()}s', ?)"
+        else:
+            modifier = f"'{sign}{amount} {unit.lower()}s'"
+        return f"datetime('now', 'localtime', {modifier})"
+
+    statement = _MYSQL_INTERVAL.sub(replace_interval, statement)
+
+    def replace_timestampdiff(match):
+        unit, start, end = match.groups()
+        divisor = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600, "DAY": 86400}[
+            unit.upper()
+        ]
+        difference = (
+            f"(CAST(strftime('%s', {end.strip()}) AS INTEGER) - "
+            f"CAST(strftime('%s', {start.strip()}) AS INTEGER))"
         )
+        return difference if divisor == 1 else f"CAST({difference} / {divisor} AS INTEGER)"
+
+    statement = _MYSQL_TIMESTAMPDIFF.sub(replace_timestampdiff, statement)
+    statement = re.sub(r"\bCURDATE\(\)", "date('now', 'localtime')", statement, flags=re.IGNORECASE)
+    statement = re.sub(
+        r"\bCURRENT_TIME\(\)",
+        "time('now', 'localtime')",
+        statement,
+        flags=re.IGNORECASE,
+    )
+    statement = re.sub(r"\s+FOR\s+UPDATE\b", "", statement, flags=re.IGNORECASE)
+    converted = []
+    quote = None
+    index = 0
+    while index < len(statement):
+        character = statement[index]
+        if quote:
+            converted.append(character)
+            if character == quote:
+                if index + 1 < len(statement) and statement[index + 1] == quote:
+                    converted.append(quote)
+                    index += 2
+                    continue
+                quote = None
+        elif character in {"'", '"'}:
+            quote = character
+            converted.append(character)
+        elif statement.startswith("%s", index):
+            converted.append("?")
+            index += 2
+            continue
+        else:
+            converted.append(character)
+        index += 1
+    return "".join(converted)
+
+
+def _split_sql_statements(sql):
+    statements = []
+    current = []
+    inside_trigger = False
+
+    for line in sql.splitlines():
+        if not inside_trigger and re.match(r"\s*CREATE\s+TRIGGER\b", line, re.IGNORECASE):
+            inside_trigger = True
+        if inside_trigger:
+            current.append(line)
+            if re.match(r"\s*END\s*;\s*(?:--.*)?$", line, re.IGNORECASE):
+                statement = "\n".join(current).strip()
+                if statement:
+                    statements.append(statement[:-1].rstrip())
+                current = []
+                inside_trigger = False
+            continue
+
+        parts = line.split(";")
+        for index, part in enumerate(parts):
+            current.append(part)
+            if index < len(parts) - 1:
+                statement = "\n".join(current).strip()
+                if statement:
+                    statements.append(statement)
+                current = []
+
+    statement = "\n".join(current).strip()
+    if statement:
+        statements.append(statement)
+    return statements
+
+
+class SQLiteCursor(sqlite3.Cursor):
+    def execute(self, sql, parameters=()):
+        return super().execute(_sqlite_sql(sql), parameters)
+
+    def executemany(self, sql, parameters):
+        return super().executemany(_sqlite_sql(sql), parameters)
+
+class SQLiteRow(dict):
+    def __init__(self, cursor, values):
+        names = [column[0] for column in cursor.description]
+        self._values = tuple(values)
+        super().__init__(zip(names, self._values))
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class SQLiteConnection(sqlite3.Connection):
+    def cursor(self, dictionary=False, factory=None):
+        return super().cursor(factory=factory or SQLiteCursor)
+
+    def execute(self, sql, parameters=()):
+        return self.cursor().execute(sql, parameters)
+
+    def executemany(self, sql, parameters):
+        return self.cursor().executemany(sql, parameters)
+
+    def start_transaction(self):
+        self.execute("BEGIN IMMEDIATE")
+
+    def is_connected(self):
+        return not getattr(self, "_closed", False)
+
+    def close(self):
+        self._closed = True
+        super().close()
+
+
+def get_db_connection():
+    """Return one reusable SQLite connection for the current Flask context."""
+    if "db_connection" not in g:
+        database_path = Path(current_app.config["DATABASE_PATH"])
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        g.db_connection = open_database(database_path)
     return g.db_connection
+
+
+def open_database(database_path):
+    connection = sqlite3.connect(
+        database_path,
+        timeout=30,
+        isolation_level=None,
+        factory=SQLiteConnection,
+    )
+    connection.row_factory = SQLiteRow
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 30000")
+    connection.create_function(
+        "FIELD",
+        -1,
+        lambda value, *choices: choices.index(value) + 1 if value in choices else 0,
+    )
+    return connection
 
 
 def close_db(error=None):
@@ -49,6 +204,21 @@ def transaction():
         raise
 
 
+def initialize_database(connection=None):
+    """Create the base application tables and apply pending migrations."""
+    connection = connection or get_db_connection()
+    schema_file = Path(__file__).resolve().parent / "database" / "smart_queue.sql"
+    cursor = connection.cursor()
+    try:
+        for statement in schema_file.read_text(encoding="utf-8").split(";"):
+            statement = statement.strip()
+            if statement:
+                cursor.execute(statement)
+    finally:
+        cursor.close()
+    return run_pending_migrations(connection)
+
+
 def get_pending_migrations(connection=None):
     """Return (version, filename) pairs not yet recorded as applied."""
     connection = connection or get_db_connection()
@@ -62,11 +232,10 @@ def get_pending_migrations(connection=None):
     try:
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS schema_migrations ("
-            "version VARCHAR(20) NOT NULL, "
-            "name VARCHAR(255) NOT NULL, "
-            "checksum CHAR(64) NOT NULL, "
-            "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
-            "PRIMARY KEY (version)) ENGINE=InnoDB"
+            "version TEXT NOT NULL PRIMARY KEY, "
+            "name TEXT NOT NULL, "
+            "checksum TEXT NOT NULL, "
+            "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
         cursor.execute("SELECT version FROM schema_migrations")
         applied = {row[0] for row in cursor.fetchall()}
@@ -78,8 +247,6 @@ def get_pending_migrations(connection=None):
         for migration_file in migration_files
         if migration_file.name[:3] not in applied
     ]
-
-
 
 
 def run_pending_migrations(connection=None):
@@ -95,16 +262,13 @@ def run_pending_migrations(connection=None):
     try:
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS schema_migrations ("
-            "version VARCHAR(20) NOT NULL, "
-            "name VARCHAR(255) NOT NULL, "
-            "checksum CHAR(64) NOT NULL, "
-            "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
-            "PRIMARY KEY (version)) ENGINE=InnoDB"
+            "version TEXT NOT NULL PRIMARY KEY, "
+            "name TEXT NOT NULL, "
+            "checksum TEXT NOT NULL, "
+            "applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
-        applied_versions = set()
         cursor.execute("SELECT version FROM schema_migrations")
-        for row in cursor.fetchall():
-            applied_versions.add(row[0])
+        applied_versions = {row[0] for row in cursor.fetchall()}
 
         for migration_file in migration_files:
             version = migration_file.name[:3]
@@ -115,11 +279,8 @@ def run_pending_migrations(connection=None):
             checksum = sha256(sql.encode("utf-8")).hexdigest()
             connection.start_transaction()
             try:
-                statements = sql.split(";")
-                for statement in statements:
-                    statement = statement.strip()
-                    if statement:
-                        cursor.execute(statement)
+                for statement in _split_sql_statements(sql):
+                    cursor.execute(statement)
                 cursor.execute(
                     "INSERT INTO schema_migrations "
                     "(version, name, checksum) VALUES (%s, %s, %s)",
@@ -133,75 +294,3 @@ def run_pending_migrations(connection=None):
     finally:
         cursor.close()
     return len(applied_versions)
-
-
-def initialize_database(config):
-    """Create the configured database, apply the existing schema, and run migrations."""
-    database_name = config["MYSQL_DATABASE"]
-    if (
-        not isinstance(database_name, str)
-        or not database_name.strip()
-        or len(database_name) > 64
-        or "\x00" in database_name
-    ):
-        raise ValueError("MYSQL_DATABASE must be a valid MySQL database name.")
-
-    schema_path = Path(__file__).resolve().parent / "database" / "smart_queue.sql"
-    if not schema_path.is_file():
-        raise FileNotFoundError(f"Project schema file not found: {schema_path}")
-    schema_sql = schema_path.read_text(encoding="utf-8")
-
-    connection_options = {
-        "host": config["MYSQL_HOST"],
-        "port": config["MYSQL_PORT"],
-        "user": config["MYSQL_USER"],
-        "password": config["MYSQL_PASSWORD"],
-        "autocommit": True,
-    }
-    quoted_database_name = f"`{database_name.replace('`', '``')}`"
-
-    server_connection = mysql.connector.connect(**connection_options)
-    try:
-        cursor = server_connection.cursor()
-        try:
-            cursor.execute(
-                "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA "
-                "WHERE SCHEMA_NAME = %s",
-                (database_name,),
-            )
-            if cursor.fetchone() is None:
-                cursor.execute(
-                    f"CREATE DATABASE IF NOT EXISTS {quoted_database_name} "
-                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                )
-        finally:
-            cursor.close()
-    finally:
-        server_connection.close()
-
-    database_connection = mysql.connector.connect(
-        **connection_options,
-        database=database_name,
-    )
-    try:
-        cursor = database_connection.cursor()
-        try:
-            for statement in schema_sql.split(";"):
-                statement = statement.strip()
-                if not statement:
-                    continue
-                keywords = statement.split(None, 2)
-                if keywords[0].upper() == "USE":
-                    continue
-                if (
-                    len(keywords) > 1
-                    and keywords[0].upper() == "CREATE"
-                    and keywords[1].upper() == "DATABASE"
-                ):
-                    continue
-                cursor.execute(statement)
-        finally:
-            cursor.close()
-        return run_pending_migrations(database_connection)
-    finally:
-        database_connection.close()

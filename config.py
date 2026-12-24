@@ -1,16 +1,16 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY")
     DEBUG = os.getenv("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
 
-    MYSQL_HOST = os.getenv("MYSQL_HOST")
-    MYSQL_PORT = os.getenv("MYSQL_PORT", "3306")
-    MYSQL_USER = os.getenv("MYSQL_USER")
-    MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD")
-    MYSQL_DATABASE = os.getenv("MYSQL_DATABASE")
+    DATABASE_PATH = os.getenv(
+        "DATABASE_PATH",
+        str(Path(__file__).resolve().parent / "instance" / "smart_queue.sqlite3"),
+    )
     APP_TIMEZONE = os.getenv("APP_TIMEZONE", "UTC")
     PREDICTION_FALLBACK_MINUTES_PER_CUSTOMER = os.getenv(
         "PREDICTION_FALLBACK_MINUTES_PER_CUSTOMER",

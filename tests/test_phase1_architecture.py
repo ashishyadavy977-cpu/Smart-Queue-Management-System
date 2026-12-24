@@ -4,11 +4,7 @@ from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta
 
 os.environ.setdefault("SECRET_KEY", "a" * 32)
-os.environ.setdefault("MYSQL_HOST", "127.0.0.1")
-os.environ.setdefault("MYSQL_PORT", "3306")
-os.environ.setdefault("MYSQL_USER", "test")
-os.environ.setdefault("MYSQL_PASSWORD", "")
-os.environ.setdefault("MYSQL_DATABASE", "smart_queue_db")
+os.environ.setdefault("DATABASE_PATH", ":memory:")
 
 from database import run_pending_migrations
 from services.waiting_time_service import WaitingTimeService
@@ -28,11 +24,12 @@ class MigrationArchitectureTests(unittest.TestCase):
             ("005",),
             ("006",),
             ("007",),
+            ("008",),
         ]
 
         count = run_pending_migrations(connection)
 
-        self.assertEqual(count, 8)
+        self.assertEqual(count, 9)
         connection.start_transaction.assert_not_called()
 
     def test_migration_files_are_sequential_and_documented(self):

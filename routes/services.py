@@ -1,4 +1,4 @@
-import mysql.connector
+import sqlite3
 from flask import Blueprint, jsonify
 
 from database import dict_cursor, transaction
@@ -58,7 +58,7 @@ def create_service():
                     (fields["service_code"], fields["name"], fields["description"]),
                 )
                 service_id = cursor.lastrowid
-    except mysql.connector.IntegrityError as exception:
+    except sqlite3.IntegrityError as exception:
         if is_duplicate_key(exception):
             return fail("A service with that code or name already exists.", 409, "conflict")
         raise
@@ -93,7 +93,7 @@ def update_service(service_id):
                     )
                     if cursor.fetchone() is None:
                         return fail("Service not found.", 404, "not_found")
-    except mysql.connector.IntegrityError as exception:
+    except sqlite3.IntegrityError as exception:
         if is_duplicate_key(exception):
             return fail("A service with that code or name already exists.", 409, "conflict")
         raise

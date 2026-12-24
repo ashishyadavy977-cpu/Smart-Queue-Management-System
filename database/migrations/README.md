@@ -1,17 +1,16 @@
 # Database migrations
 
-These migrations are additive and must not be run against production until they
-have been tested against a disposable MySQL 8 database with a copy of the
-current schema.
+These migrations are additive SQLite migrations. Back up the database file
+before applying changes.
 
 Each migration has a numeric version and a purpose comment. Migration 000
 creates `schema_migrations`. The migration runner records the version, file
 name, SHA-256 checksum, and application timestamp after all statements succeed.
 
-Run from the project root:
+Initialize the schema and apply all pending migrations from the project root:
 
 ```bash
-flask --app app migrate-database
+flask --app app init-database
 ```
 
 The runner skips versions already present in `schema_migrations`. It does not

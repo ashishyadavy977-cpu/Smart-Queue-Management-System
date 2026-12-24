@@ -1,25 +1,23 @@
 import os
 import secrets
+import tempfile
 import unittest
 from contextlib import nullcontext
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
-from mysql.connector import Error, IntegrityError
+from sqlite3 import Error, IntegrityError, OperationalError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 os.environ.update(
     {
         "SECRET_KEY": secrets.token_hex(32),
-        "MYSQL_HOST": "127.0.0.1",
-        "MYSQL_PORT": "3306",
-        "MYSQL_USER": "test",
-        "MYSQL_PASSWORD": "",
-        "MYSQL_DATABASE": "smart_queue_db",
+        "DATABASE_PATH": ":memory:",
     }
 )
 
 from app import _set_local_development_defaults, create_app
+from database import initialize_database
 from routes.common import is_valid_email, parse_positive_int, validate_password
 from routes.token_verification import (
     make_token_verification_reference,
@@ -29,14 +27,24 @@ from routes.token_verification import (
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        self.database_directory = tempfile.TemporaryDirectory()
         self.app = create_app(
             {
                 "TESTING": True,
                 "SECRET_KEY": secrets.token_hex(32),
                 "SESSION_COOKIE_SECURE": False,
+                "DATABASE_PATH": os.path.join(
+                    self.database_directory.name,
+                    "test.sqlite3",
+                ),
             }
         )
+        with self.app.app_context():
+            initialize_database()
         self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.database_directory.cleanup()
 
     def test_health_and_csrf_endpoint(self):
         self.assertEqual(self.client.get("/health").get_json(), {"status": "ok"})
@@ -62,138 +70,48 @@ class ApiTests(unittest.TestCase):
 
     def test_direct_development_defaults_fill_missing_configuration(self):
         with patch.dict(os.environ, {}, clear=True):
-            with patch("builtins.print"), patch(
-                "app.getpass.getpass",
-                return_value="local-test-password",
-            ):
+            with patch("builtins.print"):
                 _set_local_development_defaults()
             self.assertGreaterEqual(len(os.environ["SECRET_KEY"]), 32)
-            self.assertEqual(os.environ["MYSQL_HOST"], "127.0.0.1")
-            self.assertEqual(os.environ["MYSQL_PORT"], "3306")
-            self.assertEqual(os.environ["MYSQL_USER"], "root")
-            self.assertEqual(os.environ["MYSQL_PASSWORD"], "local-test-password")
-            self.assertEqual(os.environ["MYSQL_DATABASE"], "smart_queue_db")
+            self.assertTrue(os.environ["DATABASE_PATH"].endswith("instance/smart_queue.sqlite3"))
             self.assertEqual(os.environ["SESSION_COOKIE_SECURE"], "0")
 
-    def test_database_initializer_uses_configured_name_and_existing_schema(self):
+    def test_database_initializer_is_safe_to_repeat(self):
         from database import initialize_database
 
-        server_connection = MagicMock()
-        server_cursor = MagicMock()
-        server_cursor.fetchone.return_value = None
-        server_connection.cursor.return_value = server_cursor
-        database_connection = MagicMock()
-        schema_cursor = MagicMock()
-        database_connection.cursor.return_value = schema_cursor
-        config = {
-            "MYSQL_HOST": "127.0.0.1",
-            "MYSQL_PORT": 3306,
-            "MYSQL_USER": "test",
-            "MYSQL_PASSWORD": "local-test-password",
-            "MYSQL_DATABASE": "configured_queue_db",
-        }
+        with self.app.app_context():
+            first_count = initialize_database()
+            second_count = initialize_database()
+            from database import dict_cursor
 
-        with (
-            patch(
-                "database.mysql.connector.connect",
-                side_effect=[server_connection, database_connection],
-            ) as connect,
-            patch("database.run_pending_migrations", return_value=8) as migrate,
-        ):
-            migration_count = initialize_database(config)
+            with dict_cursor() as db_cursor:
+                db_cursor.execute("SELECT COUNT(*) AS count FROM services")
+                service_count = db_cursor.fetchone()["count"]
 
-        self.assertNotIn("database", connect.call_args_list[0].kwargs)
-        self.assertEqual(
-            connect.call_args_list[1].kwargs["database"],
-            "configured_queue_db",
-        )
-        self.assertIn(
-            "CREATE DATABASE IF NOT EXISTS `configured_queue_db`",
-            server_cursor.execute.call_args_list[1].args[0],
-        )
-        schema_statements = [
-            call.args[0] for call in schema_cursor.execute.call_args_list
-        ]
-        self.assertTrue(
-            any("CREATE TABLE IF NOT EXISTS users" in statement for statement in schema_statements)
-        )
-        self.assertFalse(
-            any(statement.lstrip().upper().startswith("DROP ") for statement in schema_statements)
-        )
-        self.assertFalse(
-            any(statement.lstrip().upper().startswith("USE ") for statement in schema_statements)
-        )
-        migrate.assert_called_once_with(database_connection)
-        self.assertEqual(migration_count, 8)
-        server_connection.close.assert_called_once_with()
-        database_connection.close.assert_called_once_with()
+        self.assertEqual(first_count, 9)
+        self.assertEqual(second_count, 9)
+        self.assertEqual(service_count, 3)
 
-    def test_database_initializer_uses_configured_name_and_existing_schema(self):
-        from database import initialize_database
+    def test_database_error_has_actionable_sqlite_message(self):
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        with self.assertLogs("app", level="ERROR"):
+            with patch(
+                "routes.auth.transaction",
+                side_effect=OperationalError("database is locked"),
+            ):
+                response = self.client.post(
+                    "/api/auth/register",
+                    json={
+                        "full_name": "Test User",
+                        "email": "test@example.test",
+                        "password": "a-long-test-password",
+                    },
+                    headers={"X-CSRFToken": csrf_token},
+                )
 
-        server_connection = MagicMock()
-        server_cursor = MagicMock()
-        server_cursor.fetchone.return_value = None
-        server_connection.cursor.return_value = server_cursor
-        database_connection = MagicMock()
-        schema_cursor = MagicMock()
-        database_connection.cursor.return_value = schema_cursor
-        config = {
-            "MYSQL_HOST": "127.0.0.1",
-            "MYSQL_PORT": 3306,
-            "MYSQL_USER": "test",
-            "MYSQL_PASSWORD": "local-test-password",
-            "MYSQL_DATABASE": "configured_queue_db",
-        }
-
-        with (
-            patch(
-                "database.mysql.connector.connect",
-                side_effect=[server_connection, database_connection],
-            ) as connect,
-            patch("database.run_pending_migrations", return_value=8) as migrate,
-        ):
-            migration_count = initialize_database(config)
-
-        self.assertNotIn("database", connect.call_args_list[0].kwargs)
-        self.assertEqual(
-            connect.call_args_list[1].kwargs["database"],
-            "configured_queue_db",
-        )
-        self.assertIn(
-            "CREATE DATABASE IF NOT EXISTS `configured_queue_db`",
-            server_cursor.execute.call_args_list[1].args[0],
-        )
-        schema_statements = [
-            call.args[0] for call in schema_cursor.execute.call_args_list
-        ]
-        self.assertTrue(
-            any("CREATE TABLE IF NOT EXISTS users" in statement for statement in schema_statements)
-        )
-        self.assertFalse(
-            any(statement.lstrip().upper().startswith("DROP ") for statement in schema_statements)
-        )
-        self.assertFalse(
-            any(statement.lstrip().upper().startswith("USE ") for statement in schema_statements)
-        )
-        migrate.assert_called_once_with(database_connection)
-        self.assertEqual(migration_count, 8)
-        server_connection.close.assert_called_once_with()
-        database_connection.close.assert_called_once_with()
-
-    def test_database_initializer_reports_unknown_database_clearly(self):
-        database_error = Error(errno=1049, msg="Unknown database")
-        with (
-            self.assertLogs("app", level="ERROR"),
-            patch("database.initialize_database", side_effect=database_error),
-        ):
-            result = self.app.test_cli_runner().invoke(
-                args=["initialize-database"],
-            )
-
-        self.assertEqual(result.exit_code, 1)
-        self.assertIn("configured MySQL database is still unavailable", result.output)
-        self.assertNotIn("Unknown database", result.output)
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("DATABASE_PATH", response.get_json()["message"])
+        self.assertNotIn("database is locked", response.get_json()["message"])
 
     def test_state_change_without_csrf_is_rejected(self):
         response = self.client.post(
@@ -221,9 +139,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("6 characters", response.get_json()["message"])
 
-    def test_database_credential_failure_has_actionable_message(self):
+    def test_database_error_has_actionable_sqlite_message(self):
         csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
-        database_error = Error(errno=1045, msg="Access denied")
+        database_error = OperationalError("database is locked")
         with self.assertLogs("app", level="ERROR"):
             with patch("routes.auth.transaction", side_effect=database_error):
                 response = self.client.post(
@@ -237,28 +155,64 @@ class ApiTests(unittest.TestCase):
                 )
 
         self.assertEqual(response.status_code, 500)
-        self.assertIn("MYSQL_USER and MYSQL_PASSWORD", response.get_json()["message"])
+        self.assertIn("DATABASE_PATH", response.get_json()["message"])
+        self.assertIn("initialize the SQLite schema", response.get_json()["message"])
 
-    def test_unknown_database_error_points_to_initializer(self):
+    def test_sqlite_registration_booking_and_preferences(self):
         csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
-        database_error = Error(errno=1049, msg="Unknown database")
-        with self.assertLogs("app", level="ERROR"):
-            with patch("routes.auth.transaction", side_effect=database_error):
-                response = self.client.post(
-                    "/api/auth/register",
-                    json={
-                        "full_name": "Test User",
-                        "email": "test@example.test",
-                        "password": "abc123",
-                    },
-                    headers={"X-CSRFToken": csrf_token},
-                )
-
-        self.assertEqual(response.status_code, 500)
-        self.assertIn(
-            "flask --app app initialize-database",
-            response.get_json()["message"],
+        registered = self.client.post(
+            "/api/auth/register",
+            json={
+                "full_name": "SQLite Customer",
+                "email": "sqlite-customer@example.test",
+                "password": "a-long-test-password",
+            },
+            headers={"X-CSRFToken": csrf_token},
         )
+        self.assertEqual(registered.status_code, 201)
+
+        services = self.client.get("/api/services")
+        self.assertEqual(services.status_code, 200)
+        service_id = services.get_json()["services"][0]["service_id"]
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        booking = self.client.post(
+            "/api/tokens",
+            json={"service_id": service_id},
+            headers={"X-CSRFToken": csrf_token},
+        )
+        self.assertEqual(booking.status_code, 201)
+        self.assertEqual(booking.get_json()["token"]["token_number"], 1)
+        token_id = booking.get_json()["token"]["token_id"]
+
+        live_status = self.client.get(f"/api/tokens/{token_id}/status")
+        self.assertEqual(live_status.status_code, 200)
+        self.assertEqual(live_status.get_json()["token"]["status"], "waiting")
+
+        tracking = self.client.get(f"/api/queue/tracking/{token_id}")
+        self.assertEqual(tracking.status_code, 200)
+        self.assertEqual(tracking.get_json()["queue_position"], 1)
+
+        qr_image = self.client.get(f"/api/tokens/{token_id}/qr")
+        self.assertEqual(qr_image.status_code, 200)
+        self.assertEqual(qr_image.content_type, "image/png")
+
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        duplicate = self.client.post(
+            "/api/tokens",
+            json={"service_id": service_id},
+            headers={"X-CSRFToken": csrf_token},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+        csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
+        preferences = self.client.patch(
+            "/api/notifications/preferences",
+            json={"email_enabled": False, "queue_updates_enabled": False},
+            headers={"X-CSRFToken": csrf_token},
+        )
+        self.assertEqual(preferences.status_code, 200)
+        self.assertFalse(preferences.get_json()["preferences"]["email_enabled"])
+        self.assertFalse(preferences.get_json()["preferences"]["queue_updates_enabled"])
 
     def test_dashboard_requires_authentication(self):
         response = self.client.get("/api/dashboard")
@@ -896,7 +850,10 @@ class ApiTests(unittest.TestCase):
 
         def execute(query, _values=None):
             if query.startswith("INSERT INTO tokens"):
-                raise IntegrityError(msg="Duplicate token number", errno=1062)
+                raise IntegrityError(
+                    "UNIQUE constraint failed: tokens.service_id, "
+                    "tokens.token_date, tokens.token_number"
+                )
 
         cursor.execute.side_effect = execute
         connection = MagicMock()

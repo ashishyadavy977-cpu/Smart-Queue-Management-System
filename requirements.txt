@@ -1,4 +1,5 @@
 Flask>=3.0,<4.0
 Flask-WTF>=1.2,<2.0
+# Used only by the optional one-time MySQL-to-SQLite data migration.
 mysql-connector-python>=8.0,<10.0
 qrcode[pil]>=7.4,<9.0

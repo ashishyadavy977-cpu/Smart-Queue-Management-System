@@ -77,12 +77,12 @@ def update_preferences():
                 "(user_id, email_enabled, sms_enabled, token_status_enabled, "
                 "appointment_reminder_enabled, queue_updates_enabled) "
                 "VALUES (%s, %s, %s, %s, %s, %s) "
-                "ON DUPLICATE KEY UPDATE "
-                "email_enabled = VALUES(email_enabled), "
-                "sms_enabled = VALUES(sms_enabled), "
-                "token_status_enabled = VALUES(token_status_enabled), "
-                "appointment_reminder_enabled = VALUES(appointment_reminder_enabled), "
-                "queue_updates_enabled = VALUES(queue_updates_enabled)",
+                "ON CONFLICT(user_id) DO UPDATE SET "
+                "email_enabled = excluded.email_enabled, "
+                "sms_enabled = excluded.sms_enabled, "
+                "token_status_enabled = excluded.token_status_enabled, "
+                "appointment_reminder_enabled = excluded.appointment_reminder_enabled, "
+                "queue_updates_enabled = excluded.queue_updates_enabled",
                 (
                     g.current_user["user_id"],
                     merged["email_enabled"],

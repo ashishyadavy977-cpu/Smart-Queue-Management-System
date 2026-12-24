@@ -1,4 +1,4 @@
-import mysql.connector
+import sqlite3
 from flask import Blueprint, g, jsonify, request, current_app
 
 from database import dict_cursor, transaction
@@ -667,7 +667,7 @@ def call_next_token():
                 status="called",
                 event_name="called",
             )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the token call notification.")
     return jsonify(
         token={
@@ -778,7 +778,7 @@ def update_token_status(token_id):
                 status=new_status,
                 event_name=new_status,
             )
-    except mysql.connector.Error:
+    except sqlite3.Error:
         current_app.logger.exception("Could not enqueue the token status notification.")
     return jsonify(token_id=token_id, status=new_status)
 

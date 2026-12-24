@@ -1,10 +1,9 @@
-import getpass
 import logging
 import os
 import secrets
 
 import click
-import mysql.connector
+import sqlite3
 from flask import Flask, jsonify, redirect, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.exceptions import HTTPException
@@ -69,36 +68,10 @@ def create_app(test_config=None):
     def handle_csrf_error(error):
         return jsonify(error="csrf_failed", message="A valid CSRF token is required."), 400
 
-    @app.errorhandler(mysql.connector.Error)
+    @app.errorhandler(sqlite3.Error)
     def handle_database_error(error):
         app.logger.exception("Database operation failed")
-        messages = {
-            1045: (
-                "MySQL rejected the configured credentials. "
-                "Check MYSQL_USER and MYSQL_PASSWORD in your local environment."
-            ),
-            1049: (
-                "The configured MySQL database was not found. From the project "
-                "directory, run `flask --app app initialize-database`, then restart "
-                "the Flask server."
-            ),
-            1146: (
-                "A required database table was not found. "
-                "Import the project schema and apply the database migrations."
-            ),
-            2002: (
-                "Could not connect to MySQL. Check that the database server is running "
-                "and MYSQL_HOST and MYSQL_PORT are correct."
-            ),
-            2003: (
-                "Could not connect to MySQL. Check that the database server is running "
-                "and MYSQL_HOST and MYSQL_PORT are correct."
-            ),
-        }
-        message = messages.get(
-            getattr(error, "errno", None),
-            "A database operation failed. Check the MySQL server logs.",
-        )
+        message = "A database operation failed. Check DATABASE_PATH and initialize the SQLite schema."
         return jsonify(error="database_error", message=message), 500
 
     @app.errorhandler(HTTPException)
@@ -176,15 +149,15 @@ def create_app(test_config=None):
     @app.cli.command("migrate-database")
     @click.option("--dry-run", is_flag=True, help="Show pending migrations without applying them.")
     def migrate_database(dry_run):
-        """Apply pending additive MySQL migrations once."""
+        """Apply pending additive SQLite migrations once."""
         from database import (
             get_pending_migrations,
             run_pending_migrations,
         )
         try:
             pending = get_pending_migrations()
-        except mysql.connector.Error as error:
-            raise click.ClickException(f"Could not connect to MySQL: {error}") from error
+        except sqlite3.Error as error:
+            raise click.ClickException(f"Could not access SQLite database: {error}") from error
         if dry_run:
             if pending:
                 click.echo("Pending migrations:")
@@ -198,39 +171,58 @@ def create_app(test_config=None):
             return
         try:
             applied = run_pending_migrations()
-        except mysql.connector.Error as error:
+        except sqlite3.Error as error:
             raise click.ClickException(f"Migration failed: {error}") from error
         click.echo(f"Migration tracking table is ready; {applied} migrations are recorded.")
 
-    @app.cli.command("initialize-database")
-    def initialize_database_command():
-        """Create the configured database and apply the existing schema and migrations."""
+    @app.cli.command("init-database")
+    def init_database():
+        """Create the SQLite schema and apply all pending migrations."""
         from database import initialize_database
 
         try:
-            applied = initialize_database(app.config)
-        except FileNotFoundError as error:
-            raise click.ClickException(str(error)) from error
+            applied = initialize_database()
+        except sqlite3.Error as error:
+            raise click.ClickException(f"Could not initialize SQLite database: {error}") from error
+        click.echo(f"SQLite database initialized; {applied} migrations are recorded.")
+
+    app.cli.add_command(init_database, "initialize-database")
+
+    @app.cli.command("migrate-mysql-data")
+    def migrate_mysql_data():
+        """Copy an existing MySQL database into a new SQLite database file."""
+        from mysql.connector import Error as MySQLConnectorError
+
+        from migrate_mysql import migrate_mysql_to_sqlite
+
+        required = ("MYSQL_HOST", "MYSQL_USER", "MYSQL_DATABASE")
+        missing = [key for key in required if not os.environ.get(key)]
+        if missing:
+            raise click.ClickException(
+                f"Set the legacy MySQL source settings: {', '.join(missing)}"
+            )
+        try:
+            mysql_port = int(os.getenv("MYSQL_PORT", "3306"))
         except ValueError as error:
-            raise click.ClickException(str(error)) from error
-        except mysql.connector.Error as error:
-            app.logger.exception("Database initialization failed")
-            if error.errno == 1045:
-                message = "MySQL rejected MYSQL_USER or MYSQL_PASSWORD."
-            elif error.errno == 1044:
-                message = "The MySQL account needs permission to create the configured database."
-            elif error.errno == 1049:
-                message = (
-                    "The configured MySQL database is still unavailable after initialization; "
-                    "verify MYSQL_DATABASE and CREATE DATABASE privileges."
-                )
-            else:
-                message = f"Database initialization failed with MySQL error {error.errno}."
-            raise click.ClickException(message) from error
-        click.echo(
-            f"Database '{app.config['MYSQL_DATABASE']}' is initialized; "
-            f"{applied} migration versions are recorded."
-        )
+            raise click.ClickException("MYSQL_PORT must be an integer.") from error
+
+        mysql_config = {
+            "host": os.environ["MYSQL_HOST"],
+            "port": mysql_port,
+            "user": os.environ["MYSQL_USER"],
+            "password": os.getenv("MYSQL_PASSWORD", ""),
+            "database": os.environ["MYSQL_DATABASE"],
+        }
+        try:
+            copied_counts = migrate_mysql_to_sqlite(
+                mysql_config,
+                app.config["DATABASE_PATH"],
+            )
+        except (MySQLConnectorError, OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+            raise click.ClickException(f"MySQL-to-SQLite migration failed: {error}") from error
+        click.echo(f"SQLite database created at {app.config['DATABASE_PATH']}.")
+        for table, count in copied_counts.items():
+            click.echo(f"  {table}: {count} rows")
 
     return app
 
@@ -240,15 +232,9 @@ def _validate_config(app):
     if not isinstance(secret_key, str) or len(secret_key) < 32:
         raise RuntimeError("Set SECRET_KEY to a randomly generated value of at least 32 characters.")
 
-    required = ("MYSQL_HOST", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE")
-    missing = [key for key in required if app.config.get(key) is None]
-    if missing:
-        raise RuntimeError(f"Missing required environment configuration: {', '.join(missing)}")
-
-    try:
-        app.config["MYSQL_PORT"] = int(app.config["MYSQL_PORT"])
-    except (TypeError, ValueError) as error:
-        raise RuntimeError("MYSQL_PORT must be an integer.") from error
+    database_path = app.config.get("DATABASE_PATH")
+    if not isinstance(database_path, (str, os.PathLike)) or not database_path:
+        raise RuntimeError("DATABASE_PATH must be a non-empty filesystem path.")
 
 
 def configure_logging(app):
@@ -262,29 +248,23 @@ def _set_local_development_defaults():
         print("WARNING: using a temporary development secret; sessions reset when the server restarts.")
 
     defaults = {
-        "MYSQL_HOST": "127.0.0.1",
-        "MYSQL_PORT": "3306",
-        "MYSQL_USER": "root",
-        "MYSQL_DATABASE": "smart_queue_db",
+        "DATABASE_PATH": str(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance", "smart_queue.sqlite3")
+        ),
     }
     missing_settings = [key for key in defaults if key not in os.environ]
     for key, value in defaults.items():
         os.environ.setdefault(key, value)
-    if not os.environ.get("MYSQL_PASSWORD"):
-        os.environ["MYSQL_PASSWORD"] = getpass.getpass(
-            f"MySQL password for {os.environ['MYSQL_USER']} (input is hidden; Enter if none): "
-        )
     os.environ.setdefault("SESSION_COOKIE_SECURE", "0")
     if missing_settings:
         print(
-            "WARNING: using local MySQL defaults. Set MYSQL_* environment variables "
-            "if your database uses different connection details."
+            "WARNING: using the local SQLite database. Set DATABASE_PATH to choose a different file."
         )
 
 
 if __name__ == "__main__":
     _set_local_development_defaults()
-    for key in ("SECRET_KEY", "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE"):
+    for key in ("SECRET_KEY", "DATABASE_PATH"):
         setattr(Config, key, os.environ[key])
     Config.SESSION_COOKIE_SECURE = os.environ["SESSION_COOKIE_SECURE"].lower() in {
         "1",
@@ -300,12 +280,11 @@ if __name__ == "__main__":
     from database import initialize_database
 
     try:
-        initialize_database(app.config)
-    except mysql.connector.Error as error:
+        initialize_database()
+    except sqlite3.Error as error:
         app.logger.exception("Database initialization failed")
         raise SystemExit(
-            f"Could not initialize MySQL (error {error.errno}); "
-            "check database credentials and CREATE privileges."
+            f"Could not initialize SQLite database at {app.config['DATABASE_PATH']}: {error}"
         ) from error
     except (FileNotFoundError, ValueError) as error:
         app.logger.exception("Database initialization failed")

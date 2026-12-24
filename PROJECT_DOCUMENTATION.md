@@ -46,15 +46,15 @@ The work was completed under the guidance of **[Guide Name]**. The project is su
 
 I express my sincere gratitude to **[Guide Name]** for guidance and constructive feedback during the development of this project. I also thank the **Department of Computer Science, [College Name]**, for providing the academic environment and resources required to complete the work.
 
-I acknowledge the authors and maintainers of the Python, Flask, MySQL, Bootstrap, and other software technologies used in this project. Finally, I thank everyone who provided feedback during the design and testing of the system.
+I acknowledge the authors and maintainers of the Python, Flask, SQLite, Bootstrap, and other software technologies used in this project. Finally, I thank everyone who provided feedback during the design and testing of the system.
 
 ## Abstract
 
-The Smart Queue Management System is a web-based application that supports customer registration, service selection, token booking, and queue tracking. It provides an administrative interface for managing services and counters, calling the next token, assigning priority to eligible cases, and reviewing queue activity. Token records and operational updates are stored in a MySQL database and are accessed through a Flask application.
+The Smart Queue Management System is a web-based application that supports customer registration, service selection, token booking, and queue tracking. It provides an administrative interface for managing services and counters, calling the next token, assigning priority to eligible cases, and reviewing queue activity. Token records and operational updates are stored in a SQLite database and are accessed through a Flask application.
 
-The system separates queues by service and supports multiple counters assigned to a service. Token numbers are allocated within a transaction while the service record is locked, with database constraints providing an additional safeguard against duplicate numbers and duplicate active tokens for a registered user. Queue selection orders emergency and senior priority tokens before normal tokens, while preserving creation order within each priority. Users can view current service activity and a waiting-time estimate based on recent completed service durations. A signed QR verification reference is provided for each token; the reference contains no customer contact or identity fields and is checked against the database by an administrator.
+The system separates queues by service and supports multiple counters assigned to a service. Token numbers are allocated inside a serialized SQLite write transaction, with database constraints providing an additional safeguard against duplicate numbers and duplicate active tokens for a registered user. Queue selection orders emergency and senior priority tokens before normal tokens, while preserving creation order within each priority. Users can view current service activity and a waiting-time estimate based on recent completed service durations. A signed QR verification reference is provided for each token; the reference contains no customer contact or identity fields and is checked against the database by an administrator.
 
-The application uses HTML, CSS, JavaScript, and Bootstrap 5 for its browser interface. JavaScript requests update queue information without a full-page refresh. Automated tests cover validation, authentication and authorization, token and queue behavior, appointment and report validation, notification preferences, QR handling, and page rendering. Database integration must be verified in an environment with a configured MySQL server.
+The application uses HTML, CSS, JavaScript, and Bootstrap 5 for its browser interface. JavaScript requests update queue information without a full-page refresh. Automated tests cover validation, authentication and authorization, token and queue behavior, appointment and report validation, notification preferences, QR handling, and page rendering. The SQLite schema and migration path are covered by the test suite.
 
 The current implementation also supports appointment time slots and bookings, appointment check-in that creates a queue token, per-user notification preferences, an optional notification outbox for email and SMS, administrative analytics, and QR check-in records. A feedback table is included in the schema, but a feedback submission page or API workflow is not currently exposed.
 
@@ -64,7 +64,7 @@ Queues are common in educational institutions and service centres. When queue po
 
 The Smart Queue Management System provides a browser-based workflow for joining a service queue and checking its current state. Staff members use an administrative dashboard to manage the service catalogue, counters, token statuses, and priority order. The database serves as the persistent source of token and queue-history information.
 
-The project is implemented as a Flask application with modular route blueprints. Jinja templates render the pages; JavaScript communicates with JSON endpoints; MySQL stores accounts, services, counters, tokens, and queue history. State-changing requests use CSRF protection and authenticated endpoints enforce user or administrator access.
+The project is implemented as a Flask application with modular route blueprints. Jinja templates render the pages; JavaScript communicates with JSON endpoints; SQLite stores accounts, services, counters, tokens, and queue history. State-changing requests use CSRF protection and authenticated endpoints enforce user or administrator access.
 
 ## Problem Statement
 
@@ -110,7 +110,7 @@ The proposed system provides a web application with two access areas:
 - **Customer panel:** registration, sign-in, service browsing, token booking and history, live queue status, waiting-token cancellation, QR display, appointment browsing/booking/rescheduling/cancellation/check-in, and notification preferences.
 - **Administrator panel:** account and token views, service and counter management, queue operations, priority assignment, QR verification, appointment and slot administration, analytics, and reports.
 
-Token data is stored in MySQL. The customer panel requests queue status through the Flask API; the browser polls while the selected token is waiting or serving. The administrator dashboard also refreshes queue and summary data periodically. These are polling updates rather than a WebSocket connection.
+Token data is stored in SQLite. The customer panel requests queue status through the Flask API; the browser polls while the selected token is waiting or serving. The administrator dashboard also refreshes queue and summary data periodically. These are polling updates rather than a WebSocket connection.
 
 Notification events are written to a database outbox when delivery is enabled and user preferences allow the selected channel. Actual email or SMS delivery depends on the corresponding provider configuration. Appointment and QR records are maintained by additive database migrations.
 
@@ -120,7 +120,7 @@ The queue uses the following priority order: emergency, senior, then normal. Wit
 
 ### Hardware
 
-The application does not enforce a particular hardware configuration. A typical laptop or desktop capable of running Python and MySQL is sufficient for a classroom demonstration. A practical demonstration setup may use a dual-core processor, 4 GB RAM, and adequate free disk space for the database and Python environment. These are suggested values, not application-enforced minimums.
+The application does not enforce a particular hardware configuration. A typical laptop or desktop capable of running Python is sufficient for a classroom demonstration. A practical demonstration setup may use a dual-core processor, 4 GB RAM, and adequate free disk space for the database and Python environment. These are suggested values, not application-enforced minimums.
 
 ### Software
 
@@ -129,19 +129,19 @@ The application does not enforce a particular hardware configuration. A typical 
 | Operating system | Windows, macOS, or Linux development environment |
 | Python | Python 3.10 or later |
 | Web framework | Flask 3.x |
-| Database | MySQL Server 8.0.16 or later; InnoDB tables |
-| Database driver | `mysql-connector-python` |
+| Database | SQLite 3.31 or later |
+| Database driver | Python standard-library `sqlite3` |
 | CSRF protection | Flask-WTF |
 | QR generation | `qrcode[pil]` |
 | Front end | HTML5, CSS, JavaScript, Bootstrap 5.3.3 |
 | Browser | A current browser with JavaScript enabled; camera QR scanning depends on browser support and permission |
-| Development tools | Visual Studio Code or another code editor; MySQL command-line client or Workbench for independent database inspection |
+| Development tools | Visual Studio Code or another code editor |
 
 Bootstrap, chart assets, and the selected typefaces are loaded from CDNs in the current templates, so browser access to those CDNs is required unless the assets are hosted locally.
 
 ### Local Setup and Execution
 
-1. Install Python and MySQL Server, then open a terminal in the project directory.
+1. Install Python, then open a terminal in the project directory.
 2. Create and activate a virtual environment and install the project dependencies:
 
    ```bash
@@ -152,29 +152,21 @@ Bootstrap, chart assets, and the selected typefaces are loaded from CDNs in the 
 
     On Windows PowerShell, create the environment with `py -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1`.
 
-3. Configure the application in the same terminal. Use a fresh secret key and your local MySQL credentials. The cookie setting shown is for local HTTP development only.
+3. Configure the application in the same terminal. Use a fresh secret key. The cookie setting shown is for local HTTP development only.
 
    ```bash
    export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-   export MYSQL_HOST="127.0.0.1"
-   export MYSQL_PORT="3306"
-   export MYSQL_USER="root"
-   export MYSQL_PASSWORD="<your MySQL password>"
-   export MYSQL_DATABASE="smart_queue_db"
+   export DATABASE_PATH="instance/smart_queue.sqlite3"
    export SESSION_COOKIE_SECURE="0"
    ```
 
    In PowerShell, set the same values with `$env:VARIABLE_NAME = "value"`. Do not commit credentials or the secret key.
 
-4. Initialize the database, create the base tables, and apply pending migrations:
+4. Create the schema and apply its migrations:
 
    ```bash
-   flask --app app initialize-database
+   flask --app app init-database
    ```
-
-   The command uses `MYSQL_DATABASE`, creates it only if missing, executes
-   `database/smart_queue.sql` with `CREATE TABLE IF NOT EXISTS`, and runs the
-   tracked migrations. It does not drop existing tables or records.
 
 5. Create or provision the initial administrator. The command prompts for the email, name, and password and can activate the disabled sample administrator record.
 
@@ -198,11 +190,11 @@ Bootstrap, chart assets, and the selected typefaces are loaded from CDNs in the 
 
 The Flask development server is intended for local development and demonstration, not production deployment. In production, use HTTPS, a production WSGI server, a managed secret, and appropriately restricted database credentials.
 
-For convenience, direct `python app.py` execution supplies a temporary development secret, standard local MySQL defaults, and `SESSION_COOKIE_SECURE=0` when those environment variables are missing. If `MYSQL_PASSWORD` is unset or empty, it prompts for the password with hidden terminal input instead of silently assuming a blank password. It then creates the configured database if needed, applies the existing base SQL schema, and runs pending migrations using non-destructive `IF NOT EXISTS` and migration tracking. The secret changes at each restart, so sessions do not persist across restarts. The MySQL server and account must be available and have the necessary database/table privileges. Flask CLI and WSGI imports continue to require explicit environment configuration.
+For convenience, direct `python app.py` execution supplies a temporary development secret, a local SQLite database path, and `SESSION_COOKIE_SECURE=0` when those environment variables are missing. The secret changes at each restart, so sessions do not persist across restarts. Run `flask --app app init-database` to create the schema. Flask CLI and WSGI imports continue to require explicit secret configuration.
 
 ## System Architecture
 
-The system follows a browser-client, application-server, and relational-database architecture. The browser renders server templates and performs JSON requests. Flask blueprints validate requests and enforce access rules. The database helper provides a request-scoped MySQL connection and transaction context manager. MySQL stores persistent system records.
+The system follows a browser-client, application-server, and relational-database architecture. The browser renders server templates and performs JSON requests. Flask blueprints validate requests and enforce access rules. The database helper provides a request-scoped SQLite connection and transaction context manager. SQLite stores persistent system records.
 
 ```mermaid
 flowchart LR
@@ -212,8 +204,8 @@ flowchart LR
     FLASK[Flask application and route blueprints]
     AUTH[Session authentication and CSRF checks]
     SERVICES[Queue, appointment, notification, and reporting services]
-    DBLAYER[MySQL connector and transaction helpers]
-    MYSQL[(MySQL database)]
+    DBLAYER[SQLite connection and transaction helpers]
+    SQLITE[(SQLite database file)]
     PROVIDER[Optional email or SMS provider]
 
     CUSTOMER --> UI
@@ -224,7 +216,7 @@ flowchart LR
     FLASK <--> SERVICES
     SERVICES --> DBLAYER
     FLASK <--> DBLAYER
-    DBLAYER <--> MYSQL
+    DBLAYER <--> SQLITE
     SERVICES -. configured delivery .-> PROVIDER
 ```
 
@@ -464,7 +456,7 @@ erDiagram
 
 ## Database Design
 
-The schema uses InnoDB tables, primary keys, foreign keys, unique constraints, enumerated status fields, and indexes for queue and history lookups. The principal entities are separated to avoid storing user, service, and counter details redundantly in each token record.
+The schema uses SQLite tables, primary keys, foreign keys, unique constraints, checked status fields, and indexes for queue and history lookups. The principal entities are separated to avoid storing user, service, and counter details redundantly in each token record.
 
 | Table | Important fields and constraints |
 |---|---|
@@ -485,15 +477,15 @@ The schema uses InnoDB tables, primary keys, foreign keys, unique constraints, e
 | `qr_check_ins` | Token foreign key with a unique check-in per token; optional administrator user and check-in timestamp. |
 | `schema_migrations` | Migration version and application timestamp used by the migration command to track applied schema changes. |
 
-Important indexes include the service/date/status/priority/creation queue index, a counter/status index, a user-token index, a token-history/time index, available appointment slot lookup indexes, and notification work/status indexes. Foreign-key delete rules preserve referenced token and service history. Services and counters are normally archived by setting `is_active` to false rather than physically deleting them. Migrations 000–007 add features incrementally; `initialize-database` applies them after loading the base SQL schema.
+Important indexes include the service/date/status/priority/creation queue index, a counter/status index, a user-token index, a token-history/time index, available appointment slot lookup indexes, and notification work/status indexes. Foreign-key delete rules preserve referenced token and service history. Services and counters are normally archived by setting `is_active` to false rather than physically deleting them. Migrations 000–008 add features incrementally; `init-database` applies them after loading the base SQL schema.
 
 ## Module Descriptions
 
 | Module | Responsibility |
 |---|---|
-| `app.py` | Creates the Flask application, registers blueprints, configures CSRF and error handling, validates required configuration, and provides the `initialize-database`, migration, and `create-admin` commands. |
-| `config.py` | Reads the secret key, MySQL connection settings, session settings, and debug mode from environment variables. |
-| `database.py` | Creates one MySQL connection per request, supplies dictionary cursors, commits successful transactions, rolls back failures, closes connections, and initializes the configured database from the existing schema without dropping data. |
+| `app.py` | Creates the Flask application, registers blueprints, configures CSRF and error handling, validates required configuration, and provides database initialization, migration, MySQL import, and `create-admin` commands. |
+| `config.py` | Reads the secret key, SQLite database file path, session settings, and debug mode from environment variables. |
+| `database.py` | Creates one SQLite connection per request, supplies dictionary-like rows, commits successful transactions, rolls back failures, closes connections, initializes the schema, and runs numbered migrations. |
 | `routes/auth.py` | Registration, customer login, administrator login delegation, logout, CSRF-token endpoint, password hashing, and login timestamp updates. |
 | `routes/services.py` | Public service listing and administrator service create, update, archive, and management listing. |
 | `routes/counters.py` | Public active-counter listing and administrator counter create, update, archive, and management listing. |
@@ -525,11 +517,11 @@ Passwords are stored as Werkzeug-generated hashes and checked during sign-in. Cu
 
 ### Token Numbering and Duplicate Prevention
 
-When a customer requests a token, the application locks the active service row within a database transaction, reads the MySQL service date, and selects the next number for that service and date. It inserts the token and its creation event in the same transaction. The database unique key on service, date, and number is the final duplicate-number safeguard. A second unique key prevents a registered user from holding two active tokens for one service. Duplicate-key failures return a conflict response.
+When a customer requests a token, the application begins an immediate SQLite write transaction, reads the service date, and selects the next number for that service and date. It inserts the token and its creation event in the same transaction. The database unique key on service, date, and number is the final duplicate-number safeguard. A second unique key prevents a registered user from holding two active tokens for one service. Duplicate-key failures return a conflict response.
 
 ### Queue Operations and Priority
 
-Each counter belongs to one service. The call-next operation validates and locks the active counter, checks whether it already has a serving token, then selects the highest-priority waiting token using a locking read. The token update and queue-history event are committed together. Priority order is emergency, senior, then normal; creation time and token number break ties. Status transitions are checked by the backend, including waiting-to-skipped and skipped-to-waiting transitions.
+Each counter belongs to one service. The call-next operation starts a serialized SQLite write transaction, validates the active counter, checks whether it already has a serving token, then selects the highest-priority waiting token. The token update and queue-history event are committed together. Priority order is emergency, senior, then normal; creation time and token number break ties. Status transitions are checked by the backend, including waiting-to-skipped and skipped-to-waiting transitions.
 
 ### Live Queue and Waiting Estimate
 
@@ -539,11 +531,11 @@ For a waiting token, the predictor uses valid completed-token history from the p
 
 ### QR Verification
 
-The QR image is generated with the Python `qrcode` package. Its payload is a signed reference containing a token identifier and nonce; it does not include a customer's name, email, phone number, or password. The pass record stores the nonce and its SHA-256 hash, while verification history stores a hash of the submitted signed reference. The image endpoint is restricted to the token owner. An administrator submits the scanned reference to the Flask API, which verifies the signature, nonce, token status, check-in status, and token date using MySQL's current date before returning operational details. Verification attempts and check-ins are stored in separate audit tables. The dashboard uses browser camera scanning where `BarcodeDetector` is available and also permits scanner input through the reference field.
+The QR image is generated with the Python `qrcode` package. Its payload is a signed reference containing a token identifier and nonce; it does not include a customer's name, email, phone number, or password. The pass record stores the nonce and its SHA-256 hash, while verification history stores a hash of the submitted signed reference. The image endpoint is restricted to the token owner. An administrator submits the scanned reference to the Flask API, which verifies the signature, nonce, token status, check-in status, and token date using SQLite's current date before returning operational details. Verification attempts and check-ins are stored in separate audit tables. The dashboard uses browser camera scanning where `BarcodeDetector` is available and also permits scanner input through the reference field.
 
 ### Appointment Booking
 
-Administrators create dated service slots with start/end times and a capacity. Customers can view available slots, reserve one, and later review, cancel, or reschedule their own booking. The service validates that a slot is active, in the future, and has remaining capacity; it locks the slot during reservation and relies on a generated active-booking key with a unique constraint as a second duplicate-booking safeguard. Check-in links the appointment to a queue token. The optional `tokens.appointment_id` reference and generated active-appointment key prevent duplicate active tokens for one appointment.
+Administrators create dated service slots with start/end times and a capacity. Customers can view available slots, reserve one, and later review, cancel, or reschedule their own booking. The service validates that a slot is active, in the future, and has remaining capacity; it checks capacity inside a serialized SQLite write transaction and relies on a generated active-booking key with a unique constraint as a second duplicate-booking safeguard. Check-in links the appointment to a queue token. The optional `tokens.appointment_id` reference and generated active-appointment key prevent duplicate active tokens for one appointment.
 
 ### Notifications
 
@@ -605,18 +597,19 @@ The automated suite is located in the `tests/` directory and can be run with eit
 
 | Test area | Coverage in the current suite |
 |---|---|
-| Application and CSRF | Health response, CSRF token creation, rejection of state changes without a CSRF token, and actionable MySQL credential-error responses. |
-| Database initialization | Uses the configured database name, create-if-missing behavior, existing base schema, no-drop behavior, tracked migrations, and actionable unknown-database errors. |
-| User authentication | Six-character registration minimum, password hashing/session setup, successful user sign-in, and user rejection at the administrator login endpoint. |
+| Application and CSRF | Health response, CSRF token creation, rejection of state changes without a CSRF token, and actionable SQLite error responses. |
+| Database initialization | Repeated SQLite schema initialization, idempotent seed data, and tracked migrations. |
+| User authentication | Password validation, password hashing/session setup, successful user sign-in, and user rejection at the administrator login endpoint. |
 | Administrator access | Unauthenticated and non-administrator access checks, plus administrator login behavior. |
-| Token creation | Service-row lock and sequential-number query, generated token response, and duplicate-key conflict handling. |
-| Queue behavior | Priority-ordered locking query, calls using distinct counters, occupied-counter conflict, skip/requeue transitions, privacy-safe public display, and serving-token recall. |
+| Token creation | Serialized write transaction and sequential-number query, generated token response, and unique-constraint conflict handling. |
+| Queue behavior | Priority-ordered selection, calls using distinct counters, occupied-counter conflict, skip/requeue transitions, privacy-safe public display, and serving-token recall. |
 | Appointments and reports | Appointment time/date, overlap, capacity, and request validation; report date and service-filter validation. |
 | Notifications | Notification preference validation and safe handling of optional enqueue/delivery failures. |
 | QR verification | Signed-reference tampering check, owner QR PNG response, and administrator verification response without user contact fields. |
 | Page and asset rendering | User, public information/display, operator, verification, analytics, and administrator pages plus selected static assets. |
 
-At the time this document was prepared, **49 automated tests passed** with both pytest and unittest. Coverage includes API validation, authentication and authorization, token conflicts, queue ordering and multiple counters, appointment slot validation, reports, QR handling, database initialization and credential-error messaging, and page rendering. Most route tests mock MySQL access. A live connection attempt from this development environment was rejected with authentication error 1045, so database-backed workflows and real transaction isolation have not been verified here. Before final submission, configure valid local credentials and perform a live database setup, end-to-end registration/admin provisioning, appointment and token flow, QR check-in, and concurrent queue test. Browser smoke checks confirmed that selected pages render without horizontal overflow at mobile widths and that registration rejects mismatched passwords and malformed phone input; these checks do not replace testing on the target deployment.
+
+The test suite exercises route behavior, SQLite schema initialization, MySQL-to-SQLite data copying, and SQLite SQL compatibility. Run it with `python -m unittest discover -s tests`. Live concurrent-load testing must still be run in the target deployment environment.
 
 ## Screenshots
 
@@ -639,7 +632,7 @@ Insert application screenshots in the spaces below before submitting the report.
 
 - Customers can book and track a service token through a browser.
 - Queues are separated by service, and services can use multiple counters.
-- Token numbers and queue events are stored persistently in MySQL.
+- Token numbers and queue events are stored persistently in SQLite.
 - Database constraints and transactions protect important queue operations.
 - Priority handling and token-status transitions are validated by the backend.
 - Administrators have service, counter, queue, user, and reporting tools in one interface.
@@ -652,7 +645,7 @@ Insert application screenshots in the spaces below before submitting the report.
 - Live changes use periodic polling rather than push-based updates, so changes may take up to one polling interval to appear.
 - Waiting-time figures are estimates derived from recent completed records and may differ from actual service times.
 - Camera scanning depends on browser support, camera permission, and a secure context; scanner-input fallback is available.
-- The application requires a reachable MySQL database for authenticated and data-backed workflows.
+- The application requires a writable SQLite database file for authenticated and data-backed workflows.
 - Email and SMS depend on valid provider settings and external network availability; the local test environment did not verify real delivery.
 - CDN-hosted front-end assets require network access unless they are served locally.
 - Feedback storage is present, but a user-facing feedback workflow has not yet been implemented.
@@ -666,19 +659,19 @@ Insert application screenshots in the spaces below before submitting the report.
 - Add configurable business hours, queue capacity, service calendars, and holidays.
 - Add finer-grained administrator roles and a detailed audit interface.
 - Add operational dashboards for wait-time distributions, counter utilization, and peak periods.
-- Add integration tests that run against a disposable MySQL instance and concurrent booking/call scenarios.
+- Expand the SQLite integration tests with concurrent booking/call scenarios.
 - Add deployment configuration for HTTPS, production WSGI hosting, backups, and monitoring.
 
 ## Conclusion
 
-The Smart Queue Management System demonstrates how a small web application can coordinate customer token requests, appointments, and staff queue operations using Flask, MySQL, and a responsive Bootstrap interface. Its database schema separates users, administrators, services, counters, tokens, appointments, notification records, QR passes, and queue events. Transactions and constraints support sequential numbering, appointment capacity, and queue consistency; priority order, polling-based status updates, waiting estimates, notification preferences, analytics, and signed QR check-in extend the core workflow.
+The Smart Queue Management System demonstrates how a small web application can coordinate customer token requests, appointments, and staff queue operations using Flask, SQLite, and a responsive Bootstrap interface. Its database schema separates users, administrators, services, counters, tokens, appointments, notification records, QR passes, and queue events. Transactions and constraints support sequential numbering, appointment capacity, and queue consistency; priority order, polling-based status updates, waiting estimates, notification preferences, analytics, and signed QR check-in extend the core workflow.
 
-The automated tests provide useful coverage of validation and route behavior, although most database access is mocked. Final acceptance should include a live MySQL setup, end-to-end registration and administrator provisioning, and a concurrent queue test in the target demonstration environment. Further development can add push-based queue updates, scheduled reminders, expanded analytics, and production deployment controls.
+The automated tests provide coverage of validation, route behavior, SQLite schema initialization, and data-copy logic. Final acceptance should include end-to-end registration and administrator provisioning and a concurrent queue test in the target demonstration environment. Further development can add push-based queue updates, scheduled reminders, expanded analytics, and production deployment controls.
 
 ## Bibliography
 
 1. Pallets Projects. *Flask Documentation*. https://flask.palletsprojects.com/
-2. Oracle. *MySQL 8.0 Reference Manual*. https://dev.mysql.com/doc/refman/8.0/en/
+2. SQLite. *SQLite Documentation*. https://www.sqlite.org/docs.html
 3. Bootstrap Team. *Bootstrap 5.3 Documentation*. https://getbootstrap.com/docs/5.3/
 4. Python Software Foundation. *Python 3 Documentation*. https://docs.python.org/3/
 5. Pallets Projects. *ItsDangerous Documentation*. https://itsdangerous.palletsprojects.com/

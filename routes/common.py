@@ -1,3 +1,4 @@
+import sqlite3
 import re
 from functools import wraps
 
@@ -104,4 +105,6 @@ def pagination(default_limit=50, max_limit=100):
 
 
 def is_duplicate_key(error):
+    if isinstance(error, sqlite3.IntegrityError):
+        return "UNIQUE constraint failed" in str(error) or "PRIMARY KEY constraint failed" in str(error)
     return getattr(error, "errno", None) == 1062

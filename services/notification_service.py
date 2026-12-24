@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
-from mysql.connector import IntegrityError
+from sqlite3 import IntegrityError
 
 from database import dict_cursor, transaction
 
@@ -27,7 +27,7 @@ class NotificationServiceInterface(ABC):
 
 
 class NotificationService(NotificationServiceInterface):
-    """Deduplicated notification outbox backed by the existing MySQL tables."""
+    """Deduplicated notification outbox backed by the application database."""
 
     def enqueue(self, payload: dict[str, Any]) -> int | None:
         required = {

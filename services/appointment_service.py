@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from secrets import token_hex
 from typing import Any
 
-import mysql.connector
+import sqlite3
 
 from database import dict_cursor, transaction
 
@@ -106,7 +106,7 @@ class AppointmentService(AppointmentServiceInterface):
                         (appointment_id,),
                     )
                     return cursor.fetchone()
-        except mysql.connector.IntegrityError as error:
+        except sqlite3.IntegrityError as error:
             if getattr(error, "errno", None) == 1062:
                 raise AppointmentConflict("Duplicate or concurrent appointment booking.") from error
             raise
