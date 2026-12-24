@@ -280,7 +280,8 @@ if __name__ == "__main__":
     from database import initialize_database
 
     try:
-        initialize_database()
+        with app.app_context():
+            initialize_database()
     except sqlite3.Error as error:
         app.logger.exception("Database initialization failed")
         raise SystemExit(
