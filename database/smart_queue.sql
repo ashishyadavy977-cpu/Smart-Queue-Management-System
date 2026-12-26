@@ -108,6 +108,24 @@ WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'STU');
 INSERT INTO services (service_code, name, description)
 SELECT 'FEE', 'Fee Payment', 'Student fee and payment assistance'
 WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'FEE');
+INSERT INTO services (service_code, name, description)
+SELECT 'ADM', 'Admissions', 'Applications, enrollment, and course admission support'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'ADM');
+INSERT INTO services (service_code, name, description)
+SELECT 'LIB', 'Library Services', 'Borrowing, returns, study resources, and library assistance'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'LIB');
+INSERT INTO services (service_code, name, description)
+SELECT 'EXM', 'Examination Services', 'Exam schedules, registration, results, and rechecking'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'EXM');
+INSERT INTO services (service_code, name, description)
+SELECT 'CERT', 'Certificates', 'Certificate requests, transcripts, and verification documents'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'CERT');
+INSERT INTO services (service_code, name, description)
+SELECT 'IT', 'IT Support', 'Account, portal, Wi-Fi, device, and technical assistance'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'IT');
+INSERT INTO services (service_code, name, description)
+SELECT 'MED', 'Medical Services', 'Basic campus medical and health assistance'
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_code = 'MED');
 INSERT INTO users (full_name, email, password_hash, is_active)
 SELECT 'Sample Queue Administrator', 'queue-admin@example.test', NULL, FALSE
 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'queue-admin@example.test');

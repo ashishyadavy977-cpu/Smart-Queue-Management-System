@@ -88,9 +88,9 @@ class ApiTests(unittest.TestCase):
                 db_cursor.execute("SELECT COUNT(*) AS count FROM services")
                 service_count = db_cursor.fetchone()["count"]
 
-        self.assertEqual(first_count, 9)
-        self.assertEqual(second_count, 9)
-        self.assertEqual(service_count, 3)
+        self.assertEqual(first_count, 10)
+        self.assertEqual(second_count, 10)
+        self.assertEqual(service_count, 9)
 
     def test_database_error_has_actionable_sqlite_message(self):
         csrf_token = self.client.get("/api/auth/csrf").get_json()["csrf_token"]
